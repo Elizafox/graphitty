@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `SurfaceStream::half_blocks()` creates a true-colour stream without a
+  terminal capability report.
+
 ## 0.1.0
 
 Initial release of graphitty. Requires Rust 1.95 or later.

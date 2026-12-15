@@ -16,6 +16,13 @@ Run `cargo run --example text -- half-blocks` to draw these rings.
 - Absolute cursor positioning and a cell-aligned origin
 - Text replacement mode with delayed or disabled line wrap
 
+`SurfaceStream::half_blocks()` assumes truecolour support and enables
+partial updates and cleanup. Cleanup requires the erase-character command
+(ECH). The constructor leaves the cell size unknown, so use `Scale::Stretch`
+with no pixel offset. To supply cell dimensions, choose a lower colour depth,
+or disable cleanup, use `Capabilities::select` with `Backend::HalfBlocks`
+and pass the result to `SurfaceStream::with_backend`.
+
 ## Getting started
 
 This example draws two cells. The top half of the first cell and the bottom
@@ -24,24 +31,11 @@ dark blue background. The program collects the output in memory.
 
 ```rust
 use graphitty::{
-    Backend, BackendCapabilities, Capabilities, CellRect, ColourDepth, Confinement,
-    Damage, FrameLayout, FrameView, PixelFormat, PlacementSupport, Scale, Surface,
-    SurfaceStream,
+    CellRect, Damage, FrameLayout, FrameView, PixelFormat, Scale, Surface, SurfaceStream,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let terminal = Capabilities {
-        half_blocks: Some(BackendCapabilities {
-            colour_depth: ColourDepth::TrueColour,
-            placement: PlacementSupport::Cells,
-            partial_updates: true,
-            cleanup: false,
-            confinement: Confinement::Strict,
-        }),
-        ..Capabilities::default()
-    };
-    let backend = terminal.select(Backend::HalfBlocks, &[])?;
-    let mut stream = SurfaceStream::with_backend(backend)?;
+    let mut stream = SurfaceStream::half_blocks()?;
     let cells = CellRect { column: 0, row: 0, columns: 2, rows: 1 };
     let mut surface = Surface::new(cells, Scale::Stretch);
     surface.background = [20, 32, 64];

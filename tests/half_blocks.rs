@@ -9,7 +9,7 @@ mod sequence;
 use graphitty::{
     Backend, BackendCapabilities, Capabilities, CellMetrics, CellRect, ColourDepth, Confinement,
     Damage, EncodeError, FrameLayout, FrameView, LimitError, Limits, PixelFormat, PixelRect,
-    PlacementSupport, Scale, Surface, SurfaceId, SurfaceStream,
+    PlacementSupport, Scale, ShutdownMode, Surface, SurfaceId, SurfaceStream,
 };
 
 const RED: [u8; 3] = [255, 0, 0];
@@ -71,6 +71,36 @@ fn render(
         .unwrap()
         .unwrap()
         .encode()
+}
+
+#[test]
+fn half_blocks_matches_explicit_truecolour_selection() {
+    fn draw_and_clear(mut stream: SurfaceStream, id: SurfaceId) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut pixels = [RED, RED, RED, RED, BLUE, BLUE, BLUE, BLUE];
+        render(&mut stream, id, rgb(4, &pixels)).unwrap();
+        stream.write_to(&mut bytes).unwrap();
+
+        pixels[1] = [12, 34, 56];
+        render(&mut stream, id, rgb(4, &pixels)).unwrap();
+        stream.write_to(&mut bytes).unwrap();
+        assert_eq!(stream.statistics().partial_updates, 1);
+
+        stream
+            .shutdown(ShutdownMode::Clear)
+            .write_to(&mut bytes)
+            .unwrap();
+        bytes
+    }
+
+    let (explicit, id) = setup(ColourDepth::TrueColour, 4, 1);
+    let mut stream = SurfaceStream::half_blocks().unwrap();
+    assert_eq!(stream.backend(), explicit.backend());
+    let surface = stream.add_surface(*explicit.surface(id).unwrap()).unwrap();
+    assert_eq!(
+        draw_and_clear(stream, surface),
+        draw_and_clear(explicit, id)
+    );
 }
 
 #[test]

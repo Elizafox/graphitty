@@ -267,7 +267,7 @@ impl fmt::Display for SelectionError {
 
 impl std::error::Error for SelectionError {}
 
-/// A protocol and its features, chosen from [`Capabilities`] for one stream.
+/// The protocol, features, and optional cell size chosen for one stream.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SelectedBackend {
     backend: Backend,
@@ -439,6 +439,18 @@ impl Capabilities {
 }
 
 impl SelectedBackend {
+    pub(crate) const TRUECOLOUR_HALF_BLOCKS: Self = Self {
+        backend: Backend::HalfBlocks,
+        features: BackendCapabilities {
+            colour_depth: ColourDepth::TrueColour,
+            placement: PlacementSupport::Cells,
+            partial_updates: true,
+            cleanup: true,
+            confinement: Confinement::Strict,
+        },
+        cell_metrics: None,
+    };
+
     fn require(self, requirements: &[Requirement]) -> Result<Self, CapabilityError> {
         for &requirement in requirements {
             if !self.supports(requirement) {

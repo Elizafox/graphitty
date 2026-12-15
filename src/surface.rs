@@ -322,8 +322,9 @@ pub(crate) struct SurfaceState {
 /// Share a single stream between surfaces. Only one transfer can be in progress
 /// at a time, so one surface's commands cannot interrupt another's.
 ///
-/// * Use [`with_backend`](Self::with_backend) for terminal output. Call
-///   [`present`](Self::present), [`encode`](crate::Presentation::encode)
+/// * Start with [`half_blocks`](Self::half_blocks) for truecolour text or
+///   [`with_backend`](Self::with_backend) for a selected backend. Call
+///   [`present`](Self::present), [`encode`](crate::Presentation::encode),
 ///   and [`write_to`](Self::write_to) for each changed frame.
 /// * If frames arrive faster than the writer can accept them, use
 ///   [`submit`](Self::submit) and [`next_presentation`](Self::next_presentation).
@@ -404,7 +405,30 @@ impl SurfaceStream {
         })
     }
 
-    /// Use the selected backend's metrics, confinement and placement support.
+    /// Create a truecolour stream that draws two samples per cell with Unicode half-blocks.
+    ///
+    /// The terminal must support UTF-8, direct RGB foreground and background
+    /// colours, absolute cursor positioning, and text replacement mode.
+    /// The stream assumes [`Confinement::Strict`]. Each of `▀`, `▄`, and `█`
+    /// must occupy one column, and line wrap must be delayed or disabled.
+    /// Keep wide characters from crossing the surface boundary.
+    ///
+    /// Partial updates and cleanup are enabled. Cleanup uses the erase-character
+    /// command (ECH) to blank cells with the default background. Redraw any
+    /// text that was underneath the image.
+    ///
+    /// This constructor skips probing and leaves the cell size unknown.
+    /// Use [`Scale::Stretch`] with no pixel offset. For other settings, use
+    /// [`Capabilities::select`](crate::Capabilities::select) and [`Self::with_backend`].
+    /// See the [half-block example](crate::guides::half_blocks#getting-started).
+    ///
+    /// # Errors
+    /// Returns [`SurfaceError::StreamIdsExhausted`] if no stream ID remains.
+    pub fn half_blocks() -> Result<Self, SurfaceError> {
+        Self::with_backend(SelectedBackend::TRUECOLOUR_HALF_BLOCKS)
+    }
+
+    /// Use the selected backend's metrics, confinement, and placement support.
     /// Kitty allocates consecutive IDs starting at 1. Use [`Self::with_kitty_ids`]
     /// when sharing the terminal with other graphics producers.
     ///
