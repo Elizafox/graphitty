@@ -1,3 +1,5 @@
+mod removal;
+
 use crate::invalidation::Invalidation;
 use crate::output::PendingOutput;
 use crate::presentation::FrameUpdate;
@@ -233,14 +235,17 @@ pub enum Placement {
     },
 }
 
-/// A handle returned by [`SurfaceStream::add_surface`], valid only on that stream.
+/// A handle returned by [`SurfaceStream::add_surface`], valid only on the given
+/// stream until [`SurfaceStream::remove_surface`] releases the reservation.
+/// Registering the same cells again always produces a new handle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct SurfaceId {
     stream: usize,
     index: usize,
+    generation: u64,
 }
 
-/// Failure to create a stream, reserve cells or place a source frame.
+/// Failure to create a stream, reserve or release cells, or place a source frame.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SurfaceError {
     /// Registering or reconfiguring a surface would exceed a stream limit.
@@ -267,6 +272,10 @@ pub enum SurfaceError {
     Overlap(SurfaceId),
     /// The handle does not identify a surface on this stream.
     UnknownSurface,
+    /// An image has been committed or its transfer has already started.
+    CleanupRequired,
+    /// No unique surface identifier remains on this stream.
+    SurfaceIdsExhausted,
     /// No unique stream identifier remains.
     StreamIdsExhausted,
     /// The stream cannot provide the requested isolation.
@@ -290,6 +299,8 @@ impl fmt::Display for SurfaceError {
             Self::Overflow => "destination coordinates overflow usize",
             Self::Overlap(id) => return write!(f, "reservation overlaps surface {}", id.index),
             Self::UnknownSurface => "unknown surface",
+            Self::CleanupRequired => "removing a drawn surface requires cleanup",
+            Self::SurfaceIdsExhausted => "surface identifiers exhausted",
             Self::StreamIdsExhausted => "stream identifiers exhausted",
             Self::CannotConfine => "stream cannot guarantee strict confinement",
             Self::DoesNotFit => "source cannot fit at the requested scale",
@@ -308,6 +319,7 @@ impl std::error::Error for SurfaceError {
 
 #[derive(Debug)]
 pub(crate) struct SurfaceState {
+    id: SurfaceId,
     pub(crate) kitty_id: Option<u32>,
     pub(crate) surface: Surface,
     pub(crate) target: Surface,
@@ -360,7 +372,9 @@ pub struct SurfaceStream {
     confinement: Confinement,
     backend: Option<SelectedBackend>,
     kitty_ids: RangeInclusive<u32>,
-    pub(crate) surfaces: Vec<SurfaceState>,
+    // Keep slot indices stable for other handles and their queued transfers.
+    pub(crate) surfaces: Vec<Option<SurfaceState>>,
+    next_generation: u64,
     pub(crate) limits: Limits,
     pub(crate) stats: Statistics,
     pub(crate) output: Option<PendingOutput>,
@@ -398,6 +412,7 @@ impl SurfaceStream {
             backend: None,
             kitty_ids: 1..=u32::MAX,
             surfaces: Vec::new(),
+            next_generation: 0,
             limits: Limits::default(),
             stats: Statistics::default(),
             output: None,
@@ -405,7 +420,7 @@ impl SurfaceStream {
         })
     }
 
-    /// Create a truecolour stream that draws two samples per cell with Unicode half-blocks.
+    /// Create a true-colour stream that draws two samples per cell with Unicode half-blocks.
     ///
     /// The terminal must support UTF-8, direct RGB foreground and background
     /// colours, absolute cursor positioning, and text replacement mode.
@@ -429,7 +444,7 @@ impl SurfaceStream {
     }
 
     /// Use the selected backend's metrics, confinement, and placement support.
-    /// Kitty allocates consecutive IDs starting at 1. Use [`Self::with_kitty_ids`]
+    /// Kitty uses the lowest free ID starting at 1. Use [`Self::with_kitty_ids`]
     /// when sharing the terminal with other graphics producers.
     ///
     /// # Errors
@@ -442,7 +457,8 @@ impl SurfaceStream {
 
     /// Reserve a range of Kitty image and placement IDs for this stream.
     ///
-    /// Each surface gets the next number for both IDs in registration order.
+    /// Each surface gets the lowest free number in the range for both IDs.
+    /// [`Self::remove_surface`] makes that number available again.
     /// Keep the range separate from other streams and images, including
     /// resources left in the terminal after shutdown. Uploading to an existing
     /// image ID replaces its data and removes its placements. See the
@@ -466,7 +482,7 @@ impl SurfaceStream {
     /// Stable image and placement number, or `None` for other backends.
     ///
     /// # Errors
-    /// Returns [`SurfaceError::UnknownSurface`] for a foreign handle.
+    /// Returns [`SurfaceError::UnknownSurface`] for a foreign or removed handle.
     pub fn kitty_id(&self, id: SurfaceId) -> Result<Option<u32>, SurfaceError> {
         Ok(self.state(id)?.kitty_id)
     }
@@ -479,27 +495,46 @@ impl SurfaceStream {
 
     /// Reserve the entire rectangle, including any unused margins.
     ///
-    /// The reservation lasts until you move the surface or finish the stream.
+    /// The reservation lasts until you move the surface, call
+    /// [`Self::remove_surface`], or finish the stream.
     /// Registration checks the reservation. [`Self::placement`] checks whether
     /// a particular frame fits inside it.
     ///
     /// # Errors
     /// Returns [`SurfaceError`] for invalid or overlapping geometry, missing
-    /// cell metrics, unsupported confinement or insufficient resources.
+    /// cell metrics, unsupported confinement, or exhausted resources or IDs.
     pub fn add_surface(&mut self, surface: Surface) -> Result<SurfaceId, SurfaceError> {
         self.validate_surface(surface, None)?;
+        let index = self
+            .surfaces
+            .iter()
+            .position(Option::is_none)
+            .unwrap_or(self.surfaces.len());
+        // A slot owns the same Kitty number each time it is occupied.
+        let kitty = self.backend.map(SelectedBackend::backend) == Some(crate::Backend::Kitty);
+        let kitty_id = if kitty {
+            Some(
+                self.kitty_ids
+                    .clone()
+                    .nth(index)
+                    .ok_or(SurfaceError::KittyIdsExhausted)?,
+            )
+        } else {
+            None
+        };
         let id = SurfaceId {
             stream: self.id,
-            index: self.surfaces.len(),
+            index,
+            generation: self.next_generation,
         };
-
-        let kitty = self.backend.map(SelectedBackend::backend) == Some(crate::Backend::Kitty);
-        if kitty && self.kitty_ids.is_empty() {
-            return Err(SurfaceError::KittyIdsExhausted);
-        }
+        let next_generation = self
+            .next_generation
+            .checked_add(1)
+            .ok_or(SurfaceError::SurfaceIdsExhausted)?;
         self.reserve_surface().map_err(SurfaceError::Limit)?;
-        let kitty_id = if kitty { self.kitty_ids.next() } else { None };
-        self.surfaces.push(SurfaceState {
+        self.next_generation = next_generation;
+        let state = SurfaceState {
+            id,
             kitty_id,
             surface,
             target: surface,
@@ -507,7 +542,12 @@ impl SurfaceStream {
             waiting: None,
             skipped: false,
             invalid: Invalidation::Clean,
-        });
+        };
+        if let Some(slot) = self.surfaces.get_mut(index) {
+            *slot = Some(state);
+        } else {
+            self.surfaces.push(Some(state));
+        }
 
         Ok(id)
     }
@@ -550,11 +590,8 @@ impl SurfaceStream {
 
         // A second move may be queued while the first is still in flight.
         // Protect all three reservations until their respective commit points.
-        for (index, state) in self.surfaces.iter().enumerate() {
-            let id = SurfaceId {
-                stream: self.id,
-                index,
-            };
+        for state in self.surfaces.iter().flatten() {
+            let id = state.id;
             if Some(id) == except {
                 continue;
             }
@@ -576,28 +613,25 @@ impl SurfaceStream {
     /// here once its complete transfer is accepted.
     ///
     /// # Errors
-    /// Returns [`SurfaceError::UnknownSurface`] for a handle from another stream.
+    /// Returns [`SurfaceError::UnknownSurface`] for a foreign or removed handle.
     pub fn surface(&self, id: SurfaceId) -> Result<&Surface, SurfaceError> {
         Ok(&self.state(id)?.surface)
     }
 
     pub(crate) fn state(&self, id: SurfaceId) -> Result<&SurfaceState, SurfaceError> {
-        if id.stream != self.id {
-            return Err(SurfaceError::UnknownSurface);
-        }
         self.surfaces
             .get(id.index)
+            .and_then(Option::as_ref)
+            .filter(|state| state.id == id)
             .ok_or(SurfaceError::UnknownSurface)
     }
 
     pub(crate) fn last_committed(&self) -> Option<SurfaceId> {
         self.surfaces
             .iter()
-            .rposition(|state| state.committed.is_some())
-            .map(|index| SurfaceId {
-                stream: self.id,
-                index,
-            })
+            .flatten()
+            .rfind(|state| state.committed.is_some())
+            .map(|state| state.id)
     }
 
     pub(crate) fn presentation_slots(
@@ -611,13 +645,11 @@ impl SurfaceStream {
         ),
         SurfaceError,
     > {
-        if id.stream != self.id {
-            return Err(SurfaceError::UnknownSurface);
-        }
-
         let state = self
             .surfaces
             .get_mut(id.index)
+            .and_then(Option::as_mut)
+            .filter(|state| state.id == id)
             .ok_or(SurfaceError::UnknownSurface)?;
 
         Ok((state, &mut self.output, &mut self.stats))
@@ -634,8 +666,8 @@ impl SurfaceStream {
     /// on both axes with a zero inset to keep the origin aligned.
     ///
     /// # Errors
-    /// Returns [`SurfaceError`] for a foreign handle, empty source, an image
-    /// that cannot fit at the requested scale, or an unsupported image origin.
+    /// Returns [`SurfaceError`] for a foreign or removed handle, empty source,
+    /// an image that cannot fit at the requested scale, or an unsupported origin.
     pub fn placement(&self, id: SurfaceId, source: FrameLayout) -> Result<Placement, SurfaceError> {
         self.resolve(self.state(id)?.target, source)
     }

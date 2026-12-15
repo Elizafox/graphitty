@@ -78,11 +78,48 @@ fn foreign_handles_cannot_target_the_same_slot() {
     let surface = Surface::new(cells(0, 0, 1, 1), Scale::Fit);
     let foreign = stream().add_surface(surface).unwrap();
     let mut output = stream();
-    output.add_surface(surface).unwrap();
+    let id = output.add_surface(surface).unwrap();
     assert_eq!(
         output.placement(foreign, source(1, 1)),
         Err(SurfaceError::UnknownSurface)
     );
+    assert_eq!(
+        output.remove_surface(foreign),
+        Err(SurfaceError::UnknownSurface)
+    );
+    assert_eq!(output.surface(id), Ok(&surface));
+}
+
+#[test]
+fn removing_a_middle_reservation_keeps_neighbouring_handles_valid() {
+    let mut output = stream();
+    let left = Surface::new(cells(0, 0, 1, 1), Scale::Fit);
+    let middle = Surface::new(cells(1, 0, 1, 1), Scale::Fit);
+    let right = Surface::new(cells(2, 0, 1, 1), Scale::Fit);
+    let a = output.add_surface(left).unwrap();
+    let b = output.add_surface(middle).unwrap();
+    let c = output.add_surface(right).unwrap();
+
+    output.remove_surface(b).unwrap();
+    assert_eq!(output.remove_surface(b), Err(SurfaceError::UnknownSurface));
+    assert_eq!(output.add_surface(right), Err(SurfaceError::Overlap(c)));
+    output.reconfigure_surface(c, middle).unwrap();
+    let replacement = output.add_surface(right).unwrap();
+    assert_eq!(
+        output.add_surface(right),
+        Err(SurfaceError::Overlap(replacement))
+    );
+    assert_eq!(
+        output.reconfigure_surface(b, left),
+        Err(SurfaceError::UnknownSurface)
+    );
+    assert_eq!(
+        output.placement(b, source(1, 1)),
+        Err(SurfaceError::UnknownSurface)
+    );
+    assert_eq!(output.surface(a), Ok(&left));
+    assert_eq!(output.surface(c), Ok(&middle));
+    assert_eq!(output.surface(replacement), Ok(&right));
 }
 
 #[test]

@@ -125,7 +125,7 @@ impl SurfaceStream {
     pub fn shutdown(mut self, mode: ShutdownMode) -> Shutdown {
         if mode != ShutdownMode::Preserve {
             self.ready = VecDeque::new();
-            for state in &mut self.surfaces {
+            for state in self.surfaces.iter_mut().flatten() {
                 state.waiting = None;
             }
 

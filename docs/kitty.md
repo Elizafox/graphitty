@@ -135,9 +135,10 @@ other programs can use, even when drawing in unrelated cells.
 
 `SurfaceStream::with_backend` assigns IDs starting at 1. When sharing a
 terminal, agree on a disjoint range and pass it to `with_kitty_ids`.
-Each surface takes the next nonzero number for both its image and placement.
-`kitty_id(id)` returns that number. Once the range is full, `add_surface`
-returns `SurfaceError::KittyIdsExhausted`.
+Each surface takes the lowest free number for both its image and placement.
+`kitty_id(id)` returns that number. Removing an undrawn surface makes its
+number available again. If all numbers are in use, `add_surface` returns
+`SurfaceError::KittyIdsExhausted`.
 
 Uploading to an existing image ID replaces its pixels and removes its
 placements. Keep IDs separate from other producers and from any images

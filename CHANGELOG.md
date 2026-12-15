@@ -4,6 +4,10 @@
 
 - `SurfaceStream::half_blocks()` creates a true-colour stream without a
   terminal capability report.
+- `SurfaceStream::remove_surface()` releases an undrawn surface's cells
+  and Kitty ID. Removed handles stay invalid when the cells are reused.
+- `SurfaceError` has two new variants, `CleanupRequired` and
+  `SurfaceIdsExhausted`. Update exhaustive matches to handle both.
 
 ## 0.1.0
 

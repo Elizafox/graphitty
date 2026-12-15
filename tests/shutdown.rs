@@ -166,6 +166,24 @@ fn clear_resumes_across_multiple_images_and_skips_unused_cells() {
 }
 
 #[test]
+fn clear_finds_a_reused_reservation_before_a_vacant_one() {
+    let mut s = stream(true);
+    let first = add(&mut s, 0);
+    let last = add(&mut s, 5);
+    s.remove_surface(first).unwrap();
+    let replacement = add(&mut s, 0);
+    queue(&mut s, replacement);
+    s.write_to(&mut std::io::sink()).unwrap();
+    s.remove_surface(last).unwrap();
+
+    let mut bytes = Vec::new();
+    s.shutdown(ShutdownMode::Clear)
+        .write_to(&mut bytes)
+        .unwrap();
+    assert_eq!(bytes, CLEAR);
+}
+
+#[test]
 fn cleanup_support_is_required_only_for_visible_images() {
     let mut s = stream(false);
     let id = add(&mut s, 0);

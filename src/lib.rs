@@ -74,6 +74,8 @@
 //!
 //! Register each surface with [`SurfaceStream::add_surface`]. Cell coordinates
 //! start at zero in the top left. Without [`CellMetrics`], use [`Scale::Stretch`].
+//! [`SurfaceStream::remove_surface`] releases an undrawn surface without
+//! removing other reservations.
 //!
 //! Pass the surface ID and a [`FrameView`] to [`SurfaceStream::present`].
 //! You can reuse the pixel buffer as soon as it returns. If it returns a

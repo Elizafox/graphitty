@@ -17,7 +17,7 @@ pub struct Statistics {
     /// Complete updates accepted by the transport or confirmed by the caller.
     pub transmitted: u64,
     /// Frames discarded on arrival, replaced while waiting, abandoned
-    /// before encoding or discarded during shutdown.
+    /// before encoding, or cancelled by surface removal or shutdown.
     pub dropped: u64,
     /// Calls to [`SurfaceStream::present`] that returned `None` and submissions
     /// that returned [`Unchanged`](crate::SubmitOutcome::Unchanged).

@@ -47,8 +47,9 @@ impl PendingOutput {
 impl SurfaceStream {
     /// Bytes left to write from the current transfer.
     ///
-    /// The slice stays the same until you call [`Self::advance`] or
-    /// [`Self::write_to`]. An empty slice means there are no encoded bytes
+    /// The slice stays the same until you call [`Self::advance`],
+    /// [`Self::write_to`], or cancel an unstarted transfer with
+    /// [`Self::remove_surface`]. An empty slice means there are no encoded bytes
     /// left. [`Self::next_presentation`] may still have another frame ready.
     #[must_use]
     pub fn pending_bytes(&self) -> &[u8] {

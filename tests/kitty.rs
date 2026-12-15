@@ -160,6 +160,23 @@ fn host_range_is_exclusive_and_registration_failures_spend_no_ids() {
 }
 
 #[test]
+fn removing_an_undrawn_surface_releases_only_its_kitty_id() {
+    let mut stream = SurfaceStream::with_kitty_ids(backend(), 41..=42).unwrap();
+    let first = stream.add_surface(surface(0)).unwrap();
+    let second = stream.add_surface(surface(1)).unwrap();
+    stream.remove_surface(first).unwrap();
+    let replacement = stream.add_surface(surface(2)).unwrap();
+    assert_eq!(stream.kitty_id(first), Err(SurfaceError::UnknownSurface));
+    assert_eq!(stream.kitty_id(second), Ok(Some(42)));
+    assert_eq!(stream.kitty_id(replacement), Ok(Some(41)));
+    assert_eq!(
+        stream.add_surface(surface(0)),
+        Err(SurfaceError::KittyIdsExhausted)
+    );
+    assert_eq!(stream.pending_bytes(), b"");
+}
+
+#[test]
 fn direct_chunks_round_trip_across_stalls_and_end_exactly_once() {
     for (format, width) in [
         (PixelFormat::Rgb888, 1024_usize),

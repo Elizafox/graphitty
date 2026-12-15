@@ -28,7 +28,7 @@ use std::fmt;
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
-    /// Maximum number of registered surfaces. Defaults to 64.
+    /// Maximum number of simultaneously registered surfaces. Defaults to 64.
     pub max_surfaces: usize,
     /// Maximum source width times height. Defaults to 16,777,216 pixels.
     pub max_frame_pixels: usize,
@@ -134,10 +134,10 @@ impl SurfaceStream {
     /// Returns [`LimitError`] and leaves the old limits intact if any retained
     /// allocation, image or transfer exceeds the proposed limits.
     pub fn set_limits(&mut self, limits: Limits) -> Result<(), LimitError> {
-        if self.surfaces.len() > limits.max_surfaces {
+        if self.surfaces.iter().flatten().count() > limits.max_surfaces {
             return Err(LimitError::Surfaces);
         }
-        for state in &self.surfaces {
+        for state in self.surfaces.iter().flatten() {
             if let Some(frame) = &state.committed {
                 limits.check_frame(frame.view(), 0)?;
             }
@@ -166,18 +166,19 @@ impl SurfaceStream {
     /// Heap capacity currently held by the stream, in bytes.
     ///
     /// This counts surface and queue storage, packed pixels, palettes, damage
-    /// rectangles and the full output allocation until the last byte is written.
-    /// It excludes allocator overhead, inline fields and the application's
+    /// rectangles, and the full output allocation until the last byte is written.
+    /// It excludes allocator overhead, inline fields, and the application's
     /// buffers and writer. Temporary encoder buffers count against the limit
     /// while in use but have been freed by the time you can call this method.
+    /// Removing a surface retains its slot and queue capacity for reuse.
     #[must_use]
     pub fn working_bytes(&self) -> usize {
         let mut bytes = self
             .surfaces
             .capacity()
-            .strict_mul(size_of::<SurfaceState>())
+            .strict_mul(size_of::<Option<SurfaceState>>())
             .strict_add(self.ready.capacity().strict_mul(size_of::<SurfaceId>()));
-        for state in &self.surfaces {
+        for state in self.surfaces.iter().flatten() {
             bytes = bytes.strict_add(state.committed.as_ref().map_or(0, Framebuffer::heap_bytes));
             if let Some(update) = &state.waiting {
                 bytes = bytes.strict_add(update.frame.heap_bytes());
@@ -203,14 +204,18 @@ impl SurfaceStream {
     }
 
     pub(crate) fn reserve_surface(&mut self) -> Result<(), LimitError> {
-        let count = self.surfaces.len();
+        let count = self.surfaces.iter().flatten().count();
         if count >= self.limits.max_surfaces {
             return Err(LimitError::Surfaces);
+        }
+        if count < self.surfaces.len() {
+            // The vacant slot already has room in both allocations.
+            return Ok(());
         }
 
         // Reserve a FIFO entry at registration so submitting a frame never
         // grows the queue after a snapshot has passed its memory check.
-        let needed = size_of::<SurfaceState>().strict_add(size_of::<SurfaceId>());
+        let needed = size_of::<Option<SurfaceState>>().strict_add(size_of::<SurfaceId>());
         if self.available_bytes() < needed {
             return Err(LimitError::WorkingBytes);
         }

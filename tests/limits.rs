@@ -129,6 +129,50 @@ fn limits_reject_excess_without_accepting_a_submission() {
 }
 
 #[test]
+fn repeated_removal_reuses_one_reservation_with_no_spare_budget() {
+    let mut s = stream();
+    let first = s.add_surface(surface(0)).unwrap();
+    let budget = s.working_bytes();
+    s.set_limits(Limits {
+        max_surfaces: 1,
+        max_working_bytes: budget,
+        ..s.limits()
+    })
+    .unwrap();
+
+    let mut previous = first;
+    for _ in 0..256 {
+        s.remove_surface(previous).unwrap();
+        assert_eq!(s.surface(previous), Err(SurfaceError::UnknownSurface));
+        let current = s.add_surface(surface(0)).unwrap();
+        assert_ne!(current, previous);
+        assert_eq!(s.remove_surface(first), Err(SurfaceError::UnknownSurface));
+        assert_eq!(
+            s.invalidate_surface(previous),
+            Err(SurfaceError::UnknownSurface)
+        );
+        assert_eq!(s.surface(current), Ok(&surface(0)));
+        assert_eq!(s.working_bytes(), budget);
+        assert_eq!(
+            s.add_surface(surface(1)),
+            Err(SurfaceError::Limit(LimitError::Surfaces))
+        );
+        previous = current;
+    }
+    s.remove_surface(previous).unwrap();
+    s.set_limits(Limits {
+        max_surfaces: 0,
+        ..s.limits()
+    })
+    .unwrap();
+    assert_eq!(
+        s.add_surface(surface(0)),
+        Err(SurfaceError::Limit(LimitError::Surfaces))
+    );
+    assert_eq!(s.statistics(), Statistics::default());
+}
+
+#[test]
 fn packed_pixels_palettes_and_metadata_share_the_budget() {
     let mut s = stream();
     s.set_limits(Limits {

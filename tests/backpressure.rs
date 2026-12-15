@@ -5,7 +5,7 @@ use graphitty::{
     CellRect, Confinement, Damage, FrameLayout, FrameView, Limits, PixelFormat, PixelRect,
     PresentError, Scale, Statistics,
     SubmitOutcome::{Dropped, Queued, Replaced, Unchanged},
-    Surface, SurfaceId, SurfaceStream,
+    Surface, SurfaceError, SurfaceId, SurfaceStream,
 };
 use std::io::ErrorKind;
 
@@ -60,6 +60,72 @@ fn start(stream: &mut SurfaceStream, id: SurfaceId, bytes: &[u8]) {
         .unwrap();
     update.queue_output(bytes.to_vec()).unwrap();
     stream.advance(1).unwrap();
+}
+
+#[test]
+fn removing_an_undrawn_surface_cancels_only_its_own_work() {
+    let (mut stream, a, b) = setup();
+    let slots = stream.working_bytes();
+    let cells = *stream.surface(a).unwrap();
+    stream
+        .present(a, frame(&[1]), Damage::Full)
+        .unwrap()
+        .unwrap()
+        .queue_output(vec![1, 2])
+        .unwrap();
+    for id in [a, b] {
+        stream
+            .submit(id, frame(&[3]), Damage::Auto, KeepLatest)
+            .unwrap();
+    }
+
+    stream.remove_surface(a).unwrap();
+    assert_eq!(stream.pending_bytes(), b"");
+    assert_eq!(stream.waiting_count(), 1);
+    assert_eq!(stream.working_bytes(), slots + 1);
+    assert_eq!(stream.statistics().dropped, 2);
+
+    let replacement = stream.add_surface(cells).unwrap();
+    assert_eq!(
+        stream.submit(a, frame(&[4]), Damage::Full, KeepLatest),
+        Err(PresentError::Surface(SurfaceError::UnknownSurface))
+    );
+    stream
+        .submit(replacement, frame(&[4]), Damage::Full, KeepLatest)
+        .unwrap();
+    for (id, pixel) in [(b, 3), (replacement, 4)] {
+        let update = stream.next_presentation().unwrap().unwrap();
+        assert_eq!(update.surface(), id);
+        assert_eq!(update.frame().rows().next(), Some(&[pixel][..]));
+        update.commit();
+    }
+    assert_eq!(stream.waiting_count(), 0);
+}
+
+#[test]
+fn removal_preserves_started_transfers_and_committed_images() {
+    let (mut stream, a, b) = setup();
+    start(&mut stream, b, &[1, 2, 3]);
+    stream
+        .submit(b, frame(&[4]), Damage::Full, KeepLatest)
+        .unwrap();
+    stream.remove_surface(a).unwrap();
+    assert_eq!(stream.remove_surface(b), Err(SurfaceError::CleanupRequired));
+    assert_eq!(stream.pending_bytes(), [2, 3]);
+    stream.advance(2).unwrap();
+    assert_eq!(stream.remove_surface(b), Err(SurfaceError::CleanupRequired));
+    assert_eq!(stream.waiting_count(), 1);
+    let next = stream.next_presentation().unwrap().unwrap();
+    assert_eq!(next.surface(), b);
+    next.commit();
+    assert_eq!(stream.remove_surface(b), Err(SurfaceError::CleanupRequired));
+    assert!(
+        stream
+            .present(b, frame(&[4]), Damage::Auto)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(stream.statistics().dropped, 0);
 }
 
 #[test]
@@ -533,13 +599,11 @@ fn invalid_regions_and_abandoned_updates_do_not_consume_repairs() {
     }
     assert_eq!(
         stream.invalidate_surface(foreign),
-        Err(graphitty::SurfaceError::UnknownSurface)
+        Err(SurfaceError::UnknownSurface)
     );
     assert_eq!(
         stream.invalidate_region(foreign, rect(0, 1)),
-        Err(PresentError::Surface(
-            graphitty::SurfaceError::UnknownSurface
-        ))
+        Err(PresentError::Surface(SurfaceError::UnknownSurface))
     );
     {
         let abandoned = stream.present(a, pixels, Damage::Auto).unwrap().unwrap();

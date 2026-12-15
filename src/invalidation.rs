@@ -89,7 +89,7 @@ impl SurfaceStream {
     /// Use [`Self::invalidate_surface`] if a Kitty image was deleted.
     ///
     /// # Errors
-    /// Returns [`PresentError::Surface`] for a foreign handle or
+    /// Returns [`PresentError::Surface`] for a foreign or removed handle or
     /// [`PresentError::InvalidRectangle`] for an empty, overflowing or
     /// out-of-bounds rectangle.
     pub fn invalidate_region(
@@ -130,7 +130,7 @@ impl SurfaceStream {
     /// request applies to the following frame.
     ///
     /// # Errors
-    /// Returns [`SurfaceError::UnknownSurface`] for a foreign handle.
+    /// Returns [`SurfaceError::UnknownSurface`] for a foreign or removed handle.
     pub fn invalidate_surface(&mut self, surface: SurfaceId) -> Result<(), SurfaceError> {
         let (state, _, _) = self.presentation_slots(surface)?;
         state.invalidate(Invalidation::Full);
@@ -140,7 +140,7 @@ impl SurfaceStream {
     /// Mark every surface for repainting, for example after a screen clear.
     /// Each surface repaints on its next presentation.
     pub fn invalidate_all(&mut self) {
-        for state in &mut self.surfaces {
+        for state in self.surfaces.iter_mut().flatten() {
             state.invalidate(Invalidation::Full);
         }
     }
