@@ -1,14 +1,14 @@
 //! Run with `cargo run --example blocking` in an empty 36×12 or larger terminal.
 //! Draw a colour gradient from an application's existing RGB buffer.
 
-mod common;
-
-use graphitty::{CellRect, Damage, FrameLayout, FrameView, PixelFormat, Scale, Surface};
+use graphitty::{
+    CellRect, Damage, FrameLayout, FrameView, PixelFormat, Scale, Surface, SurfaceStream,
+};
 use std::error::Error;
 use std::io::{self, Write};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut stream = common::text_stream()?;
+    let mut stream = SurfaceStream::half_blocks()?;
     let cells = CellRect {
         column: 1,
         row: 1,

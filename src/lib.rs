@@ -1,7 +1,7 @@
 //! Draw a framebuffer in a terminal using coloured text, Kitty graphics, or SIXEL.
 //!
-//! graphitty turns pixels into terminal commands. The library consumer writes
-//! the bytes and controls input, terminal modes, and the cursor.
+//! graphitty turns pixels into terminal commands. The consumer supplies
+//! the writer and controls input, terminal modes, and the cursor.
 //!
 //! # Core concepts
 //!
@@ -26,50 +26,49 @@
 //!
 //! # Draw a frame
 //!
-//! To fit two pixels into one cell, the half-block backend writes a red
-//! `▀` on a blue background. This example targets the top-left cell of a
-//! UTF-8 truecolour terminal and collects the output in a vector.
+//! This example draws a 2×2 red and blue checkerboard in the top-left two
+//! cells of a UTF-8 terminal. [`SurfaceStream::half_blocks`] assumes true
+//! colour and single-column block characters. Each cell holds two pixels,
+//! one above the other.
 //!
-//! ```
+//! ```rust
 //! use graphitty::{
-//!     Backend, BackendCapabilities, Capabilities, CellRect, ColourDepth, Confinement,
-//!     Damage, FrameLayout, FrameView, PixelFormat, PlacementSupport, Scale, Surface,
-//!     SurfaceStream,
+//!     CellRect, Damage, FrameLayout, FrameView, PixelFormat, Scale, Surface, SurfaceStream,
 //! };
+//! use std::io::{self, Write};
 //!
-//! let terminal = Capabilities {
-//!     half_blocks: Some(BackendCapabilities {
-//!         colour_depth: ColourDepth::TrueColour,
-//!         placement: PlacementSupport::Cells,
-//!         partial_updates: true,
-//!         cleanup: true,
-//!         confinement: Confinement::Strict,
-//!     }),
-//!     ..Capabilities::default()
-//! };
-//! let backend = terminal.select(Backend::HalfBlocks, &[])?;
-//! let mut stream = SurfaceStream::with_backend(backend)?;
-//! let cell = CellRect { column: 0, row: 0, columns: 1, rows: 1 };
-//! let id = stream.add_surface(Surface::new(cell, Scale::Stretch))?;
+//! fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     let mut stream = SurfaceStream::half_blocks()?;
+//!     let cells = CellRect { column: 0, row: 0, columns: 2, rows: 1 };
+//!     let id = stream.add_surface(Surface::new(cells, Scale::Stretch))?;
 //!
-//! let layout = FrameLayout { width: 1, height: 2, stride: 3, format: PixelFormat::Rgb888 };
-//! let pixels = [255, 0, 0, 0, 0, 255];
-//! let frame = FrameView::new(layout, &pixels, None)?;
-//! let mut output = Vec::new();
-//! if let Some(update) = stream.present(id, frame, Damage::Auto)? {
-//!     update.encode()?;
-//!     stream.write_to(&mut output)?;
+//!     let red = [255, 0, 0];
+//!     let blue = [0, 0, 255];
+//!     let pixels = [red, blue, blue, red];
+//!     let layout = FrameLayout { width: 2, height: 2, stride: 6, format: PixelFormat::Rgb888 };
+//!     let frame = FrameView::new(layout, pixels.as_flattened(), None)?;
+//!
+//!     let mut output = io::stdout().lock();
+//!     if let Some(update) = stream.present(id, frame, Damage::Auto)? {
+//!         update.encode()?;
+//!         stream.write_to(&mut output)?;
+//!         writeln!(output)?; // Leave the next line for the shell prompt.
+//!         output.flush()?;
+//!     }
+//!
+//! #     assert!(stream.statistics().bytes_written > 0);
+//! #     assert!(stream.present(id, frame, Damage::Auto)?.is_none());
+//! #     assert!(stream.pending_bytes().is_empty());
+//!     Ok(())
 //! }
-//!
-//! assert!(!output.is_empty());
-//! assert!(stream.present(id, frame, Damage::Auto)?.is_none());
-//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! To draw on screen, pass a locked [`stdout`](std::io::stdout) to
-//! [`write_to`](SurfaceStream::write_to) and flush it after the frame.
+//! Each row contains two RGB pixels, so the [stride](FrameLayout::stride)
+//! is six bytes. To enlarge the checkerboard, change `columns` to 12 and
+//! `rows` to 3. [`Scale::Stretch`] fits the same pixels to the larger surface.
+//!
 //! Run `cargo run --example blocking` to see a gradient in an empty terminal
-//! at least 36 columns by 12 rows.
+//! at least 36 columns wide and 12 rows high.
 //!
 //! # Updating the display
 //!

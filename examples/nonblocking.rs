@@ -1,8 +1,6 @@
 //! Run with `cargo run --example nonblocking` in an empty 36×12 or larger terminal.
 //! Draw two indexed images over one bounded transport. Only the receiver uses stdout.
 
-mod common;
-
 use graphitty::{
     Backpressure, CellRect, Damage, FrameLayout, Framebuffer, PixelFormat, Scale, Surface,
     SurfaceStream,
@@ -12,7 +10,7 @@ use std::io::{self, Write};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 
 fn scene() -> Result<SurfaceStream, Box<dyn Error>> {
-    let mut stream = common::text_stream()?;
+    let mut stream = SurfaceStream::half_blocks()?;
     let layout = FrameLayout {
         width: 8,
         height: 8,

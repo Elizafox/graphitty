@@ -5,6 +5,50 @@ terminal. It can send RGB or RGBA images to Kitty, encode SIXEL graphics, or
 draw with coloured text. You supply a framebuffer and a writer. The
 application controls the terminal, input, and frame timing.
 
+## Draw a frame
+
+This example draws a 2×2 red and blue checkerboard in the top-left two
+cells of a UTF-8 terminal. It needs true-colour and single-column
+[half-blocks](docs/half-blocks.md). Each cell holds two pixels, one above
+the other.
+
+To try it from a Rust project next to this checkout, run
+`cargo add graphitty --path ../graphitty`, put the following code in
+`src/main.rs`, and run `cargo run`.
+
+```rust
+use graphitty::{
+    CellRect, Damage, FrameLayout, FrameView, PixelFormat, Scale, Surface, SurfaceStream,
+};
+use std::io::{self, Write};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut stream = SurfaceStream::half_blocks()?;
+    let cells = CellRect { column: 0, row: 0, columns: 2, rows: 1 };
+    let id = stream.add_surface(Surface::new(cells, Scale::Stretch))?;
+
+    let red = [255, 0, 0];
+    let blue = [0, 0, 255];
+    let pixels = [red, blue, blue, red];
+    let layout = FrameLayout { width: 2, height: 2, stride: 6, format: PixelFormat::Rgb888 };
+    let frame = FrameView::new(layout, pixels.as_flattened(), None)?;
+
+    let mut output = io::stdout().lock();
+    if let Some(update) = stream.present(id, frame, Damage::Auto)? {
+        update.encode()?;
+        stream.write_to(&mut output)?;
+        writeln!(output)?; // Leave the next line for the shell prompt
+        output.flush()?;
+    }
+
+    Ok(())
+}
+```
+
+Each row contains two RGB pixels, so the stride is six bytes. To enlarge
+the checkerboard, change `columns` to 12 and `rows` to 3. The source pixels
+and layout stay the same.
+
 ## Try it
 
 Run these examples from the repository in an empty terminal at least
@@ -34,21 +78,15 @@ terminal. Replace `braille` with any of the names below to compare the same
 
 ## Using the library
 
-Tell graphitty which protocols the terminal supports in `Capabilities`.
+Use one `SurfaceStream` per terminal connection. Reserve a rectangle of
+cells for each image with `add_surface`. The `half_blocks()` constructor
+assumes a true-colour terminal and skips probing.
+
+For other settings, describe the terminal in `Capabilities` and pass the
+selected backend to `SurfaceStream::with_backend`.
 `select_auto` tries Kitty, SIXEL, and half-blocks in order, skipping backends
 that cannot meet your requirements. Use `select_preferred` to change the
 order or exclude a backend, or `select` to request just one.
-
-Use one `SurfaceStream` per terminal connection. Reserve a rectangle of
-cells for each image with `add_surface`. Once you have the surface ID and
-a `FrameView`, the drawing loop can be as small as this.
-
-```rust
-if let Some(update) = stream.present(id, frame, Damage::Auto)? {
-    update.encode()?;
-    stream.write_to(&mut output)?;
-}
-```
 
 `Damage::Auto` skips unchanged frames. Once the writer accepts the last
 byte, the stream uses that frame as the reference for the next comparison.
