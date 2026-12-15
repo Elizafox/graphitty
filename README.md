@@ -93,11 +93,11 @@ Requires Rust 1.95 or later.
 
 ## Changelog
 
-See [CHANGELOG.md] for more information.
+See [here](CHANGELOG.md) for more information.
 
 ## Contributing
 
-Contributions must follow the [DCO] and be signed off.
+Contributions must follow the [DCO](DCO) and be signed off.
 
 All users must abide by [Code of Conduct](CODE_OF_CONDUCT.md).
 
