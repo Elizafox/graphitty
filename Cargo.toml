@@ -1,0 +1,109 @@
+[package]
+name = "graphitty"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Render framebuffers in a terminal with coloured text, Kitty graphics, or SIXEL."
+license = "Unlicense"
+repository = "https://github.com/Elizafox/graphitty"
+readme = "README.md"
+keywords = ["terminal", "graphics", "framebuffer", "kitty", "sixel"]
+categories = ["command-line-interface", "rendering", "multimedia::images"]
+exclude = ["/TODO.local.md"]
+
+[dependencies]
+base64 = "0.23"
+
+[lints.rust]
+# Safety
+unsafe_code = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+# API hygiene
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unnameable_types = "warn"
+
+# Correctness
+unused_must_use = "deny"
+unexpected_cfgs = "deny"
+
+# Housekeeping
+unused_import_braces = "warn"
+unused_qualifications = "warn"
+redundant_lifetimes = "warn"
+
+[lints.clippy]
+# Baseline
+all = { level = "warn", priority = -2 }
+pedantic = { level = "warn", priority = -1 }
+
+# Safety
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+multiple_unsafe_ops_per_block = "warn"
+as_ptr_cast_mut = "warn"
+ptr_as_ptr = "warn"
+borrow_as_ptr = "warn"
+mem_forget = "warn"
+
+# Error handling
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+exit = "deny"
+indexing_slicing = "warn"
+
+# Incomplete code
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+
+# API hygiene
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+missing_assert_message = "warn"
+return_self_not_must_use = "warn"
+must_use_candidate = "warn"
+
+# Diagnostics
+print_stdout = "warn"
+print_stderr = "warn"
+allow_attributes_without_reason = "warn"
+
+# Selected nursery lints
+redundant_clone = "warn"
+use_self = "warn"
+missing_const_for_fn = "warn"
+or_fun_call = "warn"
+significant_drop_tightening = "warn"
+significant_drop_in_scrutinee = "warn"
+
+# Pedantic exceptions
+module_name_repetitions = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+
+# Arithmetic
+arithmetic_side_effects = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+cast_precision_loss = "warn"
+unchecked_time_subtraction = "warn"
+lossy_float_literal = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_html_tags = "warn"
+bare_urls = "warn"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { version = "0.32", features = ["fs", "term"] }
+
+[[bench]]
+name = "frames"
+harness = false
