@@ -38,10 +38,10 @@ def launch(binary, backend, scene):
     else:
         terminal = [
             "xterm",
+            # The fixed font can display the stamp while missing both half-blocks.
+            "-u8",
             "-geometry",
             "90x40",
-            "-fn",
-            "fixed",
             "+sb",
             "-b",
             "0",
@@ -200,8 +200,11 @@ if __name__ == "__main__":
         parser.add_argument("--backend", choices=protocols, action="append")
         args = parser.parse_args()
         executable = str(args.binary.resolve()) if args.binary else build()
+        header = subprocess.check_output([executable, "--header"], text=True).strip()
+        if not header:
+            raise RuntimeError("missing CSV header, rebuild the frames benchmark")
         print(
-            "terminal,cell,backend,scene,frames,encode_us,bytes,commands,peak_bytes,drops,transmitted,seconds,tx_fps,seen,samples,observe_seconds,observed_fps",
+            f"terminal,cell,{header},seen,samples,observe_seconds,observed_fps",
             flush=True,
         )
         for name in args.backend or protocols:

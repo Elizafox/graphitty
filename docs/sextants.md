@@ -7,6 +7,8 @@ bar chart three height steps per row of text. On an 80×36 surface,
 ![Concentric rings drawn with sextants in Kitty][sextants-image]
 
 Run `cargo run --example text -- sextants` to draw these rings.
+See the [terminal compatibility matrix][compatibility] for the font
+and cell size used here.
 
 ## Requirements
 
@@ -84,6 +86,7 @@ even where only the bottom third is filled.
 See [Drawing with text][text] for sampling, partial updates, and cleanup.
 
 [text]: text.md
+[compatibility]: compatibility.md
 [sextants-image]: images/sextants.png
 
 ## References

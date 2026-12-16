@@ -1,4 +1,7 @@
-use crate::{FrameView, Framebuffer, PixelRect, SurfaceId, SurfaceStream, surface::SurfaceState};
+use crate::{
+    FrameView, Framebuffer, PixelRect, SurfaceId, SurfaceStream, output::Transfer,
+    surface::SurfaceState,
+};
 use std::fmt;
 
 /// Resource limits shared by all surfaces on one [`SurfaceStream`].
@@ -94,9 +97,11 @@ impl Limits {
         if layout.width.strict_mul(layout.height) > self.max_frame_pixels {
             return Err(LimitError::FramePixels);
         }
+
         if rectangles > self.max_damage_rectangles {
             return Err(LimitError::DamageRectangles);
         }
+
         Ok(())
     }
 }
@@ -137,6 +142,7 @@ impl SurfaceStream {
         if self.surfaces.iter().flatten().count() > limits.max_surfaces {
             return Err(LimitError::Surfaces);
         }
+
         for state in self.surfaces.iter().flatten() {
             if let Some(frame) = &state.committed {
                 limits.check_frame(frame.view(), 0)?;
@@ -148,11 +154,20 @@ impl SurfaceStream {
                 )?;
             }
         }
+
         if let Some(output) = &self.output {
             limits.check_frame(output.frame.view(), 0)?;
-            if output.bytes.len() > limits.max_output_bytes {
+            if output.transfer.bytes.len() > limits.max_output_bytes {
                 return Err(LimitError::OutputBytes);
             }
+        }
+
+        if self
+            .cleanups
+            .iter()
+            .any(|cleanup| cleanup.bytes.len() > limits.max_output_bytes)
+        {
+            return Err(LimitError::OutputBytes);
         }
 
         if self.working_bytes() > limits.max_working_bytes {
@@ -177,7 +192,8 @@ impl SurfaceStream {
             .surfaces
             .capacity()
             .strict_mul(size_of::<Option<SurfaceState>>())
-            .strict_add(self.ready.capacity().strict_mul(size_of::<SurfaceId>()));
+            .strict_add(self.ready.capacity().strict_mul(size_of::<SurfaceId>()))
+            .strict_add(self.cleanups.capacity().strict_mul(size_of::<Transfer>()));
         for state in self.surfaces.iter().flatten() {
             bytes = bytes.strict_add(state.committed.as_ref().map_or(0, Framebuffer::heap_bytes));
             if let Some(update) = &state.waiting {
@@ -191,7 +207,10 @@ impl SurfaceStream {
         if let Some(output) = &self.output {
             bytes = bytes
                 .strict_add(output.frame.heap_bytes())
-                .strict_add(output.bytes.capacity());
+                .strict_add(output.transfer.bytes.capacity());
+        }
+        for cleanup in &self.cleanups {
+            bytes = bytes.strict_add(cleanup.bytes.capacity());
         }
 
         bytes
@@ -209,13 +228,19 @@ impl SurfaceStream {
             return Err(LimitError::Surfaces);
         }
         if count < self.surfaces.len() {
-            // The vacant slot already has room in both allocations.
+            // The vacant slot already has room in each queue.
             return Ok(());
         }
 
-        // Reserve a FIFO entry at registration so submitting a frame never
-        // grows the queue after a snapshot has passed its memory check.
-        let needed = size_of::<Option<SurfaceState>>().strict_add(size_of::<SurfaceId>());
+        // A surface can have one waiting frame and can be removed only
+        // once. Neither queue should grow after the encoding budget check.
+        let cleanup = self
+            .backend()
+            .is_some_and(|backend| backend.features().cleanup);
+        let mut needed = size_of::<Option<SurfaceState>>().strict_add(size_of::<SurfaceId>());
+        if cleanup {
+            needed = needed.strict_add(size_of::<Transfer>());
+        }
         if self.available_bytes() < needed {
             return Err(LimitError::WorkingBytes);
         }
@@ -223,6 +248,12 @@ impl SurfaceStream {
         self.surfaces
             .try_reserve_exact(1)
             .map_err(|_| LimitError::WorkingBytes)?;
+
+        if cleanup {
+            self.cleanups
+                .try_reserve_exact(count.strict_add(1).strict_sub(self.cleanups.len()))
+                .map_err(|_| LimitError::WorkingBytes)?;
+        }
 
         self.ready
             .try_reserve_exact(count.strict_add(1).strict_sub(self.ready.len()))

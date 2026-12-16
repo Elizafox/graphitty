@@ -1,45 +1,21 @@
 //! Run `cargo run --example text -- braille` in a 36×12 or larger terminal.
 //! Draw the same monochrome rings at each text backend's resolution.
 
+mod common;
+
 use graphitty::{
-    Backend, BackendCapabilities, Capabilities, CellRect, ColourDepth, Confinement, Damage,
-    FrameLayout, FrameView, PixelFormat, PlacementSupport, Scale, Surface, SurfaceStream,
+    CellRect, Damage, FrameLayout, FrameView, PixelFormat, Scale, Surface, SurfaceStream,
 };
 use std::error::Error;
 use std::io::{self, Write};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mode = match std::env::args().nth(1).as_deref() {
-        Some("spaces") => Backend::ColouredSpaces,
-        Some("half-blocks") => Backend::HalfBlocks,
-        Some("quadrants") => Backend::Quadrants,
-        Some("sextants") => Backend::Sextants,
-        Some("octants") => Backend::Octants,
-        Some("braille") => Backend::Braille,
-        _ => {
-            return Err(
-                "choose spaces, half-blocks, quadrants, sextants, octants, or braille".into(),
-            );
-        }
-    };
-    // Choose a mode whose glyphs occupy one column in your terminal.
-    let text = Some(BackendCapabilities {
-        colour_depth: ColourDepth::TrueColour,
-        placement: PlacementSupport::Cells,
-        partial_updates: true,
-        cleanup: false,
-        confinement: Confinement::Strict,
-    });
-    let terminal = Capabilities {
-        half_blocks: text,
-        quadrants: text,
-        sextants: text,
-        octants: text,
-        braille: text,
-        coloured_spaces: text,
-        ..Capabilities::default()
-    };
-    let mut stream = SurfaceStream::with_backend(terminal.select(mode, &[])?)?;
+    let name = std::env::args().nth(1).unwrap_or_default();
+    let backend = common::text_backend(
+        &name,
+        "choose spaces, half-blocks, quadrants, sextants, octants, or braille",
+    )?;
+    let mut stream = SurfaceStream::with_backend(backend)?;
     let cells = CellRect {
         column: 1,
         row: 1,

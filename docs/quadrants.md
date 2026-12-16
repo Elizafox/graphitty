@@ -7,6 +7,8 @@ much horizontal detail as it would with half-blocks. The two diagonals
 ![Concentric rings drawn with quadrants in Kitty][quadrants-image]
 
 Run `cargo run --example text -- quadrants` to draw these rings.
+See the [terminal compatibility matrix][compatibility] for the font
+and cell size used here.
 
 ## Requirements
 
@@ -77,6 +79,7 @@ well as the half-blocks before enabling strict confinement.
 See [Drawing with text][text] for scaling, colour fitting, and cleanup.
 
 [text]: text.md
+[compatibility]: compatibility.md
 [quadrants-image]: images/quadrants.png
 
 ## References

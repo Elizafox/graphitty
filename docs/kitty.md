@@ -118,6 +118,11 @@ Enable `partial_updates` only if the terminal can edit the root frame
 pixel becomes transparent. Blending a transparent pixel over the previous
 one would leave it visible.
 
+A one-cell RGB edit worked in Kitty and Ghostty. In WezTerm the edit
+only appeared after a new placement. All three tested Konsole builds
+kept showing the old pixels. Use `partial_updates: false` on the tested
+WezTerm and Konsole builds.
+
 Supply damage in source pixels. graphitty maps the changed rectangles into
 the uploaded image and compares the cost of editing them with a complete
 upload and placement. With edits disabled, graphitty still applies source
@@ -136,9 +141,8 @@ other programs can use, even when drawing in unrelated cells.
 `SurfaceStream::with_backend` assigns IDs starting at 1. When sharing a
 terminal, agree on a disjoint range and pass it to `with_kitty_ids`.
 Each surface takes the lowest free number for both its image and placement.
-`kitty_id(id)` returns that number. Removing an undrawn surface makes its
-number available again. If all numbers are in use, `add_surface` returns
-`SurfaceError::KittyIdsExhausted`.
+`kitty_id(id)` returns that number. If all numbers are in use, `add_surface`
+returns `SurfaceError::KittyIdsExhausted`.
 
 Uploading to an existing image ID replaces its pixels and removes its
 placements. Keep IDs separate from other producers and from any images
@@ -153,9 +157,13 @@ When the pixels are still valid and the upload dimensions stay the same,
 Finish any pending bytes and drain `next_presentation` as in the example.
 Both reservations remain in use until the transfer completes.
 
-With cleanup enabled, `ShutdownMode::Clear` deletes each owned placement and
-asks the terminal to release its image data. References in scrollback may
-keep data alive. `Preserve` and `Detach` leave visible placements in place.
+With cleanup enabled, `remove_surface(id)` queues deletion of that placement
+and requests release of its image data. Call `write_to` to send the command.
+The number becomes available again after the last byte, or immediately
+for an undrawn surface. `ShutdownMode::Clear` deletes all remaining owned
+placements. Cleanup describes what disappears from the display. The
+terminal can retain image data, even after a successful write. For
+example, references in scrollback may keep the data alive.
 
 ## Performance
 
@@ -168,9 +176,15 @@ frame edits can save most of it.
 
 ## Terminal compatibility
 
-The screenshot tests on Kitty 0.51.1 verified movement, resizing, recovery
-after deletion, and cleanup. After cleanup, both owned images were gone
-and a third, unrelated image could still be placed.
+Kitty, Ghostty, WezTerm, and Konsole displayed movement, resizing,
+recovery after deletion, and cleanup correctly. After cleanup, Kitty and
+Ghostty returned `ENOENT` for both deleted image IDs. WezTerm gave no
+reply and only the unrelated image could still be placed. Konsole let
+us place both deleted images again ([KDE bug 530447]). See the
+[terminal compatibility matrix][compatibility] for builds and settings.
+
+[compatibility]: compatibility.md
+[KDE bug 530447]: https://bugs.kde.org/show_bug.cgi?id=530447
 
 - If the first frame appears but later changes do not, try disabling frame
   edits. graphitty suppresses command replies (`q=2`), so a completed write

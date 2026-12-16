@@ -83,6 +83,7 @@ takes the surface background. A change to either half rewrites both.
 See [Drawing with text][text] for scaling, palette choices, and cleanup.
 
 [text]: text.md
+[compatibility]: compatibility.md
 [half-blocks-image]: images/half-blocks.png
 
 ## Terminal compatibility
@@ -96,8 +97,9 @@ both half-blocks. Solid-colour cells still worked because graphitty could
 draw them with spaces. To exercise both glyphs, swap the upper and lower
 colours between adjacent cells as in the example.
 
-For PuTTY or Windows Terminal, check the character set, font, and colour
-depth before using the same settings.
+See the [terminal compatibility matrix][compatibility] for the tested fonts
+and cell sizes. For PuTTY or Windows Terminal, check the character set,
+font, and colour depth before using the same settings.
 
 - If columns drift, check the width of the block characters.
 - If thin lines appear between solid cells, check glyph coverage, line

@@ -248,7 +248,9 @@ impl Raster<'_> {
                 write!(out, "{separator}#{index}").map_err(|_| EncodeError::Limit(out.limit))?;
                 if !*known {
                     let [r, g, b] = self.palette.percentages(index)?;
-                    write!(out, ";2;{r};{g};{b}").map_err(|_| EncodeError::Limit(out.limit))?;
+                    // WezTerm keeps the previous register selected after a definition.
+                    write!(out, ";2;{r};{g};{b}#{index}")
+                        .map_err(|_| EncodeError::Limit(out.limit))?;
                     *known = true;
                 }
                 let columns = band

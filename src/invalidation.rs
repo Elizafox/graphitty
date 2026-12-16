@@ -102,7 +102,7 @@ impl SurfaceStream {
             .map_err(PresentError::Surface)?;
         let image = output
             .as_ref()
-            .filter(|active| active.surface == surface)
+            .filter(|active| active.transfer.surface == surface)
             .map(|active| &active.frame)
             .or(state.committed.as_ref());
         let (width, height) = image.map_or((usize::MAX, usize::MAX), |frame| {

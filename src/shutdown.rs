@@ -1,25 +1,25 @@
 //! Finish any partially written command before handing the terminal back from the library.
 
 use crate::{
-    Backend, EncodeError, LimitError, Limits, PresentError, Statistics, SurfaceId, SurfaceStream,
-    kitty, output::PendingOutput, sixel, text,
+    Backend, EncodeError, LimitError, Limits, PresentError, Statistics, SurfaceError, SurfaceId,
+    SurfaceStream,
 };
 use std::{collections::VecDeque, fmt, io};
 
 /// What [`SurfaceStream::shutdown`] should do with pending frames and visible images.
 ///
 /// All modes finish a transfer once the writer has accepted its first byte.
-/// Only [`ShutdownMode::Preserve`] sends frames that have yet to start.
+/// [`Self::Preserve`] and [`Self::Clear`] also finish queued surface removals.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShutdownMode {
-    /// Finish encoded and waiting presentations in order. Leave images
-    /// visible. Waiting work needs a built-in encoder.
+    /// Finish encoded and waiting presentations in order. Leave the remaining
+    /// images visible. Waiting work needs a built-in encoder.
     Preserve,
     /// Discard frames that have yet to start. Finish any partial transfer,
     /// then remove visible images. Requires backend cleanup support.
     Clear,
-    /// Finish only the transfer already started. Discard waiting frames
-    /// and send no cleanup commands.
+    /// Finish only the transfer already started, including a partial erase
+    /// command. Discard waiting frames and unstarted cleanup commands.
     Detach,
 }
 
@@ -79,13 +79,14 @@ impl SurfaceStream {
     /// `shutdown` itself writes nothing. Finish the returned [`Shutdown`]
     /// on the same connection.
     ///
-    /// [`ShutdownMode::Preserve`] and [`ShutdownMode::Detach`] leave visible
-    /// images and terminal resources in place. With a custom encoder,
+    /// [`ShutdownMode::Preserve`] finishes pending removals. [`ShutdownMode::Detach`]
+    /// cancels removals whose cleanup has yet to start. Both leave the
+    /// remaining images and resources in place. With a custom encoder,
     /// encode any waiting frames before `Preserve` and handle cleanup yourself.
     ///
     /// [`ShutdownMode::Clear`] requires cleanup support for visible images.
-    /// Kitty deletes each owned image and placement and requests release of
-    /// the image data. Scrollback may retain references. Text backends and
+    /// Kitty requests removal of each owned placement and release of its
+    /// image data. The terminal may retain that data. Text backends and
     /// SIXEL blank occupied cells with the default background. Your application
     /// must redraw any underlying text, place the cursor and flush the writer.
     ///
@@ -129,9 +130,22 @@ impl SurfaceStream {
                 state.waiting = None;
             }
 
-            if self.output.as_ref().is_some_and(|out| !out.started()) {
+            if self
+                .output
+                .as_ref()
+                .is_some_and(|out| !out.transfer.started())
+            {
                 self.output = None;
             }
+        }
+
+        if mode == ShutdownMode::Detach {
+            // A partially written erase command needs its terminator too.
+            let started = self
+                .cleanups
+                .front()
+                .is_some_and(crate::output::Transfer::started);
+            self.cleanups.truncate(usize::from(started));
         }
 
         Shutdown { stream: self, mode }
@@ -148,7 +162,7 @@ impl Shutdown {
     /// encoded or the backend lacks cleanup support. After a limit error,
     /// call [`Self::set_limits`] and retry.
     pub fn pending_bytes(&mut self) -> Result<&[u8], ShutdownError> {
-        while self.stream.output.is_none() {
+        while self.stream.pending_bytes().is_empty() {
             match self.mode {
                 ShutdownMode::Preserve if self.stream.waiting_count() != 0 => {
                     self.preserve()?;
@@ -165,6 +179,7 @@ impl Shutdown {
 
             self.stream.surfaces = Vec::new();
             self.stream.ready = VecDeque::new();
+            self.stream.cleanups = VecDeque::new();
             break;
         }
 
@@ -194,47 +209,14 @@ impl Shutdown {
     }
 
     fn clear(&mut self, id: SurfaceId) -> Result<(), ShutdownError> {
-        let backend = self
-            .stream
-            .backend()
-            .ok_or(ShutdownError::Encode(EncodeError::NoBackend))?;
-        if !backend.features().cleanup {
-            return Err(ShutdownError::CleanupUnsupported(backend.backend()));
-        }
-
-        let surface_error = |error| ShutdownError::Presentation(PresentError::Surface(error));
-        let max_output = self.stream.limits.max_output_bytes;
-        let available = self.stream.available_bytes();
-        let (bytes, commands) = match backend.backend() {
-            Backend::Kitty => {
-                let number = self
-                    .stream
-                    .kitty_id(id)
-                    .map_err(surface_error)?
-                    .ok_or(ShutdownError::CleanupUnsupported(Backend::Kitty))?;
-                kitty::clear(number, max_output, available)
-            }
-            mode => {
-                let Some((_, cells)) = self.stream.previous_footprint(id).map_err(surface_error)?
-                else {
-                    return Ok(());
-                };
-                if mode == Backend::Sixel {
-                    sixel::clear(cells, max_output, available)
-                } else {
-                    text::clear(cells, max_output, available)
-                }
-            }
-        }
-        .map_err(ShutdownError::Encode)?;
-
-        let (state, output, stats) = self.stream.presentation_slots(id).map_err(surface_error)?;
-        if let Some(frame) = state.committed.take() {
-            stats.encoded(bytes.len(), commands);
-            *output = Some(PendingOutput::new(id, state.surface, frame, bytes, None));
-        }
-
-        Ok(())
+        self.stream.remove_surface(id).map_err(|error| match error {
+            SurfaceError::CleanupRequired => match self.stream.backend() {
+                Some(backend) => ShutdownError::CleanupUnsupported(backend.backend()),
+                None => ShutdownError::Encode(EncodeError::NoBackend),
+            },
+            SurfaceError::Limit(limit) => ShutdownError::Encode(EncodeError::Limit(limit)),
+            other => ShutdownError::Presentation(PresentError::Surface(other)),
+        })
     }
 
     /// Acknowledge bytes from the last [`Self::pending_bytes`] slice.

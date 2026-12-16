@@ -7,6 +7,8 @@ pattern `⣿` leaves visible gaps, so use octants when you need solid fills.
 ![Concentric rings drawn with Braille dots in Kitty][braille-image]
 
 Run `cargo run --example text -- braille` to draw these rings.
+See the [terminal compatibility matrix][compatibility] for the font
+and cell size used here.
 
 ## Requirements
 
@@ -88,6 +90,7 @@ dots are visible and each pattern advances exactly one column.
 See [Drawing with text][text] for scaling, partial updates, and cleanup.
 
 [text]: text.md
+[compatibility]: compatibility.md
 [braille-image]: images/braille.png
 
 ## References

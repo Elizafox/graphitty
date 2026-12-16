@@ -1,4 +1,7 @@
-//! Release throughput and paced PTY measurements. See benches/README.md.
+//! Throughput, paced PTY, and stalled writer measurements. See benches/README.md.
+mod stalled;
+
+use cpu_time::ProcessTime;
 use graphitty::{
     Alignment, Backend, BackendCapabilities, Capabilities, CellMetrics, CellRect, ColourDepth,
     Confinement, Damage, FrameLayout, FrameView, PixelFormat, PlacementSupport, Scale, Surface,
@@ -11,6 +14,18 @@ use std::time::{Duration, Instant};
 const WIDTH: usize = 160;
 const HEIGHT: usize = 144;
 const FRAMES: u32 = 300;
+const CELL: CellMetrics = CellMetrics {
+    width: 6,
+    height: 13,
+};
+const LAYOUT: FrameLayout = FrameLayout {
+    width: WIDTH,
+    height: HEIGHT,
+    stride: WIDTH * 3,
+    format: PixelFormat::Rgb888,
+};
+const HEADER: &str = "backend,scene,frames,encode_us,bytes,commands,peak_bytes,drops,\
+                      transmitted,seconds,tx_fps,bytes_per_frame,producer_cpu_us";
 type Pixel = [u8; 3];
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -78,7 +93,12 @@ fn generate(scene: Scene, tick: u32, pixels: &mut [Pixel]) {
     }
 }
 
-fn setup(backend: Backend, cell: CellMetrics) -> Result<(SurfaceStream, SurfaceId)> {
+fn setup(
+    backend: Backend,
+    cell: CellMetrics,
+    scene: Scene,
+    output: &mut impl Write,
+) -> Result<(SurfaceStream, SurfaceId, Vec<Pixel>)> {
     let text = backend.samples_per_cell().is_some();
     let features = BackendCapabilities {
         colour_depth: if backend == Backend::Sixel {
@@ -124,7 +144,17 @@ fn setup(backend: Backend, cell: CellMetrics) -> Result<(SurfaceStream, SurfaceI
     surface.horizontal = Alignment::Start;
     surface.vertical = Alignment::Start;
     let id = stream.add_surface(surface)?;
-    Ok((stream, id))
+
+    let mut pixels = vec![[0; 3]; WIDTH * HEIGHT];
+    generate(scene, 0, &mut pixels);
+    let initial = FrameView::new(LAYOUT, pixels.as_flattened(), None)?;
+    stream
+        .present(id, initial, Damage::Full)?
+        .ok_or("missing initial presentation")?
+        .encode()?;
+    stream.write_to(output)?;
+    output.flush()?;
+    Ok((stream, id, pixels))
 }
 
 fn measure(
@@ -134,22 +164,7 @@ fn measure(
     paced: bool,
     output: &mut impl Write,
 ) -> Result<()> {
-    let (mut stream, id) = setup(backend, cell)?;
-    let layout = FrameLayout {
-        width: WIDTH,
-        height: HEIGHT,
-        stride: WIDTH * 3,
-        format: PixelFormat::Rgb888,
-    };
-    let mut pixels = vec![[0; 3]; WIDTH * HEIGHT];
-    generate(scene, 0, &mut pixels);
-    let initial = FrameView::new(layout, pixels.as_flattened(), None)?;
-    stream
-        .present(id, initial, Damage::Full)?
-        .ok_or("missing initial presentation")?
-        .encode()?;
-    stream.write_to(output)?;
-    output.flush()?;
+    let (mut stream, id, mut pixels) = setup(backend, cell, scene, output)?;
     if paced {
         // The observer starts the clock only once it sees the baseline.
         io::stdin().read_exact(&mut [0])?;
@@ -162,12 +177,14 @@ fn measure(
     } else {
         Damage::Auto
     };
+    // Keep process clock reads out of the loop, especially for unchanged frames.
+    let cpu_start = ProcessTime::try_now()?;
     let start = Instant::now();
     for tick in 1..=FRAMES {
         if scene != Scene::Static {
             generate(scene, tick, &mut pixels);
         }
-        let frame = FrameView::new(layout, pixels.as_flattened(), None)?;
+        let frame = FrameView::new(LAYOUT, pixels.as_flattened(), None)?;
         let begin = Instant::now();
         if let Some(update) = stream.present(id, frame, damage)? {
             update.encode()?;
@@ -184,16 +201,21 @@ fn measure(
         }
     }
     let elapsed = start.elapsed().as_secs_f64();
+    let cpu = cpu_start.try_elapsed()?;
     let stats = stream.statistics();
     let transmitted = u32::try_from(stats.transmitted.strict_sub(before.transmitted))?;
     let bytes = stats.bytes_written.strict_sub(before.bytes_written);
     let commands = stats.commands.strict_sub(before.commands);
     let dropped = stats.dropped.strict_sub(before.dropped);
-    let micros = encoding.as_secs_f64() * 1e6 / f64::from(FRAMES);
+    let submissions = f64::from(FRAMES);
+    let encode_us = encoding.as_secs_f64() * 1e6 / submissions;
+    let producer_cpu_us = cpu.as_secs_f64() * 1e6 / submissions;
+    let bytes_per_frame = f64::from(u32::try_from(bytes)?) / submissions;
     let fps = f64::from(transmitted) / elapsed;
     writeln!(
         io::stderr(),
-        "{backend:?},{scene:?},{FRAMES},{micros:.2},{bytes},{commands},{peak},{dropped},{transmitted},{elapsed:.6},{fps:.2}"
+        "{backend:?},{scene:?},{FRAMES},{encode_us:.2},{bytes},{commands},{peak},{dropped},\
+         {transmitted},{elapsed:.6},{fps:.2},{bytes_per_frame:.2},{producer_cpu_us:.2}"
     )?;
     Ok(())
 }
@@ -228,23 +250,15 @@ fn main() -> Result<()> {
         };
         return measure(backend, cell, scene, true, &mut io::stdout().lock());
     }
-    if args == ["--bench"] {
-        writeln!(
-            io::stderr(),
-            "backend,scene,frames,encode_us,bytes,commands,peak_bytes,drops,transmitted,seconds,tx_fps"
-        )?;
+    if args == ["--header"] {
+        writeln!(io::stdout(), "{HEADER}")?;
+    } else if args == ["--stalled"] || args == ["--stalled", "--bench"] {
+        stalled::run(&backends)?;
+    } else if args == ["--bench"] {
+        writeln!(io::stderr(), "{HEADER}")?;
         for backend in backends {
             for scene in SCENES {
-                measure(
-                    backend,
-                    CellMetrics {
-                        width: 6,
-                        height: 13,
-                    },
-                    scene,
-                    false,
-                    &mut io::sink(),
-                )?;
+                measure(backend, CELL, scene, false, &mut io::sink())?;
             }
         }
     }

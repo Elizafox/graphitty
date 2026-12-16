@@ -7,6 +7,8 @@ tall as it is wide, the samples are square.
 ![Concentric rings drawn with octants in Kitty][octants-image]
 
 Run `cargo run --example text -- octants` to draw these rings.
+See the [terminal compatibility matrix][compatibility] for the font
+and cell size used here.
 
 ## Requirements
 
@@ -87,6 +89,7 @@ in column width before reporting strict confinement.
 See [Drawing with text][text] for placement, colour fitting, and cleanup.
 
 [text]: text.md
+[compatibility]: compatibility.md
 [octants-image]: images/octants.png
 
 ## References

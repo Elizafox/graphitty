@@ -7,6 +7,8 @@ terminal or its font cannot display Unicode block characters reliably.
 ![Concentric rings drawn with coloured spaces in Kitty][spaces-image]
 
 Run `cargo run --example text -- spaces` to draw these rings.
+See the [terminal compatibility matrix][compatibility] for the font
+and cell size used here.
 
 ## Requirements
 
@@ -85,6 +87,7 @@ immediate wrapping before reporting strict confinement.
 See [Drawing with text][text] for placement, partial updates, and cleanup.
 
 [text]: text.md
+[compatibility]: compatibility.md
 [spaces-image]: images/spaces.png
 
 ## References

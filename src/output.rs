@@ -2,32 +2,29 @@ use crate::statistics::UpdateStats;
 use crate::{Framebuffer, Surface, SurfaceId, SurfaceStream};
 use std::io::{self, ErrorKind, Write};
 
-/// One indivisible transfer. A short write changes only the cursor.
+/// Frame data stays alive until the writer accepts the final byte.
 #[derive(Debug)]
 pub(crate) struct PendingOutput {
-    pub(crate) surface: SurfaceId,
+    pub(crate) transfer: Transfer,
     pub(crate) destination: Surface,
     pub(crate) frame: Framebuffer,
+    pub(crate) update: UpdateStats,
+}
+
+/// A frame or an erase command. Short writes only advance the offset.
+#[derive(Debug)]
+pub(crate) struct Transfer {
+    pub(crate) surface: SurfaceId,
     pub(crate) bytes: Vec<u8>,
-    update: Option<UpdateStats>,
     offset: usize,
 }
 
-impl PendingOutput {
-    pub(crate) const fn new(
-        surface: SurfaceId,
-        destination: Surface,
-        frame: Framebuffer,
-        bytes: Vec<u8>,
-        update: Option<UpdateStats>,
-    ) -> Self {
+impl Transfer {
+    pub(crate) const fn new(surface: SurfaceId, bytes: Vec<u8>) -> Self {
         Self {
             surface,
-            destination,
-            frame,
             bytes,
             offset: 0,
-            update,
         }
     }
 
@@ -35,11 +32,7 @@ impl PendingOutput {
         self.offset != 0
     }
 
-    pub(crate) const fn is_frame(&self) -> bool {
-        self.update.is_some()
-    }
-
-    fn remaining(&self) -> &[u8] {
+    pub(crate) fn remaining(&self) -> &[u8] {
         self.bytes.split_at(self.offset).1
     }
 }
@@ -53,13 +46,18 @@ impl SurfaceStream {
     /// left. [`Self::next_presentation`] may still have another frame ready.
     #[must_use]
     pub fn pending_bytes(&self) -> &[u8] {
-        self.output.as_ref().map_or(&[], PendingOutput::remaining)
+        self.output
+            .as_ref()
+            .map(|out| &out.transfer)
+            .or_else(|| self.cleanups.front())
+            .map_or(&[], Transfer::remaining)
     }
 
     /// Record how many bytes the writer accepted from [`Self::pending_bytes`].
     ///
     /// Zero leaves the stream unchanged. Accepting the final byte commits
-    /// the frame and lets the next surface start writing.
+    /// a frame or releases a removed surface. Check [`Self::pending_bytes`]
+    /// again for any cleanup commands that follow the transfer.
     ///
     /// # Example
     ///
@@ -104,10 +102,12 @@ impl SurfaceStream {
             return Ok(());
         }
 
-        let Some(output) = self
+        let Some(transfer) = self
             .output
             .as_mut()
-            .filter(|output| count <= output.remaining().len())
+            .map(|out| &mut out.transfer)
+            .or_else(|| self.cleanups.front_mut())
+            .filter(|transfer| count <= transfer.remaining().len())
         else {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
@@ -115,21 +115,13 @@ impl SurfaceStream {
             ));
         };
 
-        let next = output.offset.strict_add(count);
-        if next < output.bytes.len() {
-            output.offset = next;
-        } else {
-            let surface = output.surface;
-            let (state, pending, stats) =
-                self.presentation_slots(surface).map_err(io::Error::other)?;
-            // A cleanup transfer owns the old frame until the last byte,
-            // then releases it without committing a new presentation.
-            if let Some(done) = pending.take()
-                && let Some(update) = done.update
-            {
-                stats.complete(update);
-                state.surface = done.destination;
-                state.committed = Some(done.frame);
+        transfer.offset = transfer.offset.strict_add(count);
+        if transfer.offset == transfer.bytes.len() {
+            if let Some(done) = self.output.take() {
+                self.finish_frame(done).map_err(io::Error::other)?;
+            } else if let Some(done) = self.cleanups.pop_front() {
+                self.release_surface(done.surface)
+                    .map_err(io::Error::other)?;
             }
         }
 
@@ -137,7 +129,8 @@ impl SurfaceStream {
         Ok(())
     }
 
-    /// Write the current transfer, retrying short writes and interruptions.
+    /// Write the current frame and all queued cleanup commands, retrying
+    /// short writes and interruptions.
     ///
     /// This leaves the writer unflushed. A buffered writer can accept a frame
     /// before it reaches the terminal. Once this call succeeds, use
@@ -151,8 +144,8 @@ impl SurfaceStream {
     /// writable and call `write_to` again. If the connection is lost, discard
     /// the stream with it.
     pub fn write_to(&mut self, writer: &mut (impl Write + ?Sized)) -> io::Result<()> {
-        while let Some(output) = &self.output {
-            let bytes = output.remaining();
+        while !self.pending_bytes().is_empty() {
+            let bytes = self.pending_bytes();
             match writer.write(bytes) {
                 Ok(0) => return Err(ErrorKind::WriteZero.into()),
                 Ok(n) if n > bytes.len() => {

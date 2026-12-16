@@ -1,5 +1,5 @@
 use crate::damage::{self, Plan};
-use crate::output::PendingOutput;
+use crate::output::{PendingOutput, Transfer};
 use crate::{
     Backpressure, FrameView, Framebuffer, LimitError, Placement, Statistics, SubmitOutcome,
     SurfaceError, SurfaceId, SurfaceStream, limits::check_snapshot, statistics::UpdateStats,
@@ -267,13 +267,12 @@ impl Presentation<'_> {
         // Any later request stays on the surface when the last byte is acknowledged.
         self.state.invalid = Invalidation::Clean;
 
-        *self.output = Some(PendingOutput::new(
-            self.surface,
-            self.state.target,
-            self.prepared.frame,
-            bytes,
-            Some(update),
-        ));
+        *self.output = Some(PendingOutput {
+            transfer: Transfer::new(self.surface, bytes),
+            destination: self.state.target,
+            frame: self.prepared.frame,
+            update,
+        });
 
         Ok(())
     }

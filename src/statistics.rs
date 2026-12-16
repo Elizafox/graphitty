@@ -39,7 +39,8 @@ pub struct Statistics {
     /// [`write_to`](SurfaceStream::write_to). [`Presentation::commit`](crate::Presentation::commit)
     /// records a frame without adding bytes or commands.
     pub bytes_written: u64,
-    /// Unwritten encoded bytes, excluding frames awaiting encoding.
+    /// Unwritten bytes in the current frame and all queued cleanup commands,
+    /// excluding frames awaiting encoding.
     pub queued_bytes: usize,
     /// Largest unwritten encoded byte count.
     pub peak_queued_bytes: usize,
@@ -88,11 +89,21 @@ impl Statistics {
 }
 
 impl SurfaceStream {
+    pub(crate) fn queued_bytes(&self) -> usize {
+        let frame = self
+            .output
+            .as_ref()
+            .map_or(0, |out| out.transfer.remaining().len());
+        self.cleanups.iter().fold(frame, |total, cleanup| {
+            total.strict_add(cleanup.remaining().len())
+        })
+    }
+
     /// Snapshot the stream's counters without resetting them.
     #[must_use]
     pub fn statistics(&self) -> Statistics {
         let mut stats = self.stats;
-        stats.queued_bytes = self.pending_bytes().len();
+        stats.queued_bytes = self.queued_bytes();
 
         // A caller cannot observe the stream while holding a Presentation.
         // Therefore, every submission is accounted for, even on guard drop.
@@ -101,11 +112,7 @@ impl SurfaceStream {
             .saturating_sub(stats.transmitted)
             .saturating_sub(stats.unchanged)
             .saturating_sub(self.waiting_count() as u64)
-            .saturating_sub(u64::from(
-                self.output
-                    .as_ref()
-                    .is_some_and(crate::output::PendingOutput::is_frame),
-            ));
+            .saturating_sub(u64::from(self.output.is_some()));
 
         stats
     }

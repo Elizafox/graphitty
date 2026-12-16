@@ -1,13 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - `SurfaceStream::half_blocks()` creates a true-colour stream without a
   terminal capability report.
-- `SurfaceStream::remove_surface()` releases an undrawn surface's cells
-  and Kitty ID. Removed handles stay invalid when the cells are reused.
+- `SurfaceStream::remove_surface()` removes one image while keeping the
+  stream open. Its cells and Kitty ID become available after cleanup.
+  Use `SurfaceStream::removal_cells()` to find the text to redraw.
 - `SurfaceError` has two new variants, `CleanupRequired` and
   `SurfaceIdsExhausted`. Update exhaustive matches to handle both.
+- Fixed incorrect colours in WezTerm by explicitly selecting each SIXEL
+  colour register after defining it.
+- Added a terminal compatibility matrix and a `diagnose` example for
+  checking probe replies, glyph coverage, colour, and image borders.
+
+## 0.1.1
+
+- Minor README update.
 
 ## 0.1.0
 

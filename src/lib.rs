@@ -74,8 +74,6 @@
 //!
 //! Register each surface with [`SurfaceStream::add_surface`]. Cell coordinates
 //! start at zero in the top left. Without [`CellMetrics`], use [`Scale::Stretch`].
-//! [`SurfaceStream::remove_surface`] releases an undrawn surface without
-//! removing other reservations.
 //!
 //! Pass the surface ID and a [`FrameView`] to [`SurfaceStream::present`].
 //! You can reuse the pixel buffer as soon as it returns. If it returns a
@@ -88,12 +86,17 @@
 //! frames while the current transfer finishes. Run
 //! `cargo run --example nonblocking` to see two surfaces share a bounded channel.
 //!
-//! Use [`SurfaceStream::shutdown`] to finish outstanding writes and optionally
-//! remove the graphics. Dropping a stream sends nothing.
+//! To remove one image, call [`SurfaceStream::remove_surface`] and send the
+//! cleanup commands with [`SurfaceStream::write_to`]. Save the
+//! [occupied cells](SurfaceStream::removal_cells) first if you need to redraw
+//! text underneath. Use [`SurfaceStream::shutdown`] to finish the whole stream.
+//! Dropping a stream results in outstanding changes being dropped as well.
 //!
 //! # Choosing a backend
 //!
-//! [Compare the backends](guides) before setting up [`Capabilities`].
+//! [Compare the backends](guides) and check the
+//! [terminal compatibility matrix](guides::compatibility) before setting up
+//! [`Capabilities`].
 //! Use [`Capabilities::select_auto`] to try Kitty, SIXEL, and half-blocks in
 //! order. Use [`Capabilities::select_preferred`] for a custom order or
 //! [`Capabilities::select`] to request one backend.

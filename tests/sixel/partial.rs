@@ -397,7 +397,10 @@ fn quantized_patch_resumes_without_committing_until_the_last_byte() {
         .unwrap();
     let mut bytes = stream.pending_bytes().to_vec();
     // All four samples in this clipped cell quantise to black.
-    assert_eq!(bytes, b"\x1b[6;18H\x1bP0;1;0q\"1;1;4;1#0;2;0;0;0!4@\x1b\\");
+    assert_eq!(
+        bytes,
+        b"\x1b[6;18H\x1bP0;1;0q\"1;1;4;1#0;2;0;0;0#0!4@\x1b\\"
+    );
     let last = bytes.pop().unwrap();
     stream.advance(bytes.len()).unwrap();
     assert_eq!(stream.statistics().partial_updates, 0);

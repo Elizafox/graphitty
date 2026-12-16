@@ -1,6 +1,6 @@
 [package]
 name = "graphitty"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Render framebuffers in a terminal with coloured text, Kitty graphics, or SIXEL."
@@ -100,6 +100,10 @@ private_intra_doc_links = "deny"
 invalid_codeblock_attributes = "deny"
 invalid_html_tags = "warn"
 bare_urls = "warn"
+
+[dev-dependencies]
+cpu-time = "1"
+png = "0.18"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 nix = { version = "0.32", features = ["fs", "term"] }

@@ -60,19 +60,23 @@ pub(super) fn paint_with_cell(
             height,
         });
         let mut palette = BTreeMap::new();
-        let (mut x, mut y, mut index) = (0_usize, 0_usize, 0);
+        let (mut x, mut y) = (0_usize, 0_usize);
+        let mut selected = None;
         let mut painted = 0_usize;
         while let Some(c) = data.next() {
             match c {
                 b'#' => {
-                    index = number(&mut data);
+                    let index = number(&mut data);
                     if data.next_if_eq(&b';').is_some() {
                         assert_eq!(number(&mut data), 2);
                         let rgb = std::array::from_fn(|_| {
                             assert_eq!(data.next(), Some(b';'));
                             number(&mut data)
                         });
+                        // WezTerm defines the colour without selecting it.
                         palette.insert(index, rgb);
+                    } else {
+                        selected = Some(index);
                     }
                 }
                 b'$' => x = 0,
@@ -87,6 +91,7 @@ pub(super) fn paint_with_cell(
                         (1, c)
                     };
                     assert!((b'?'..=b'~').contains(&glyph), "invalid SIXEL data");
+                    let index = selected.expect("SIXEL data before register selection");
                     for _ in 0..n {
                         for bit in 0..6 {
                             if glyph.strict_sub(b'?') & (1 << bit) != 0 {

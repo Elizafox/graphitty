@@ -37,7 +37,10 @@ impl SurfaceStream {
 
         self.validate_surface(target, Some(id))?;
 
-        let active = self.output.as_ref().filter(|out| out.surface == id);
+        let active = self
+            .output
+            .as_ref()
+            .filter(|out| out.transfer.surface == id);
         let projected = active.map_or(state.surface, |out| out.destination);
         if state.target == target && (state.waiting.is_some() || projected == target) {
             return Ok(());

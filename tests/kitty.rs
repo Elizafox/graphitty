@@ -177,6 +177,82 @@ fn removing_an_undrawn_surface_releases_only_its_kitty_id() {
 }
 
 #[test]
+fn removal_keeps_the_kitty_id_until_the_delete_terminator() {
+    let mut stream = SurfaceStream::with_kitty_ids(configured(None, true), 42..=42).unwrap();
+    let id = stream.add_surface(surface(0)).unwrap();
+    encode(&mut stream, id, frame(PixelFormat::Gray8, &[255])).unwrap();
+    stream.write_to(&mut std::io::sink()).unwrap();
+    stream.remove_surface(id).unwrap();
+    let delete = b"\x1b_Ga=d,d=I,i=42,p=42,q=2\x1b\\";
+    assert_eq!(stream.pending_bytes(), delete);
+    stream.advance(delete.len() - 1).unwrap();
+    assert_eq!(
+        stream.add_surface(surface(0)),
+        Err(SurfaceError::Overlap(id))
+    );
+    assert_eq!(
+        stream.add_surface(surface(1)),
+        Err(SurfaceError::KittyIdsExhausted)
+    );
+    stream.advance(1).unwrap();
+    let replacement = stream.add_surface(surface(0)).unwrap();
+    assert_eq!(stream.kitty_id(replacement), Ok(Some(42)));
+    assert_eq!(stream.kitty_id(id), Err(SurfaceError::UnknownSurface));
+}
+
+#[test]
+fn a_completed_delete_frees_only_its_own_id_while_the_next_delete_is_stalled() {
+    let mut stream = SurfaceStream::with_kitty_ids(configured(None, true), 41..=42).unwrap();
+    let left = stream.add_surface(surface(0)).unwrap();
+    let right = stream.add_surface(surface(1)).unwrap();
+    let image = frame(PixelFormat::Gray8, &[255]);
+    for id in [left, right] {
+        encode(&mut stream, id, image).unwrap();
+        stream.write_to(&mut std::io::sink()).unwrap();
+    }
+
+    stream.remove_surface(right).unwrap();
+    stream.remove_surface(left).unwrap();
+    let first = b"\x1b_Ga=d,d=I,i=42,p=42,q=2\x1b\\";
+    let second = b"\x1b_Ga=d,d=I,i=41,p=41,q=2\x1b\\";
+    let mut writer = support::Writer {
+        steps: [
+            Ok(first.len()),
+            Ok(second.len() - 1),
+            Err(ErrorKind::WouldBlock.into()),
+        ]
+        .into(),
+        ..support::Writer::default()
+    };
+    assert_eq!(
+        stream.write_to(&mut writer).unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+    let replacement = stream.add_surface(surface(1)).unwrap();
+    assert_eq!(stream.kitty_id(replacement), Ok(Some(42)));
+    assert_eq!(stream.kitty_id(right), Err(SurfaceError::UnknownSurface));
+    assert_eq!(
+        stream.add_surface(surface(2)),
+        Err(SurfaceError::KittyIdsExhausted)
+    );
+    stream
+        .submit(replacement, image, Damage::Auto, Backpressure::KeepLatest)
+        .unwrap();
+    stream.write_to(&mut writer).unwrap();
+    assert_eq!(writer.received, [first.as_slice(), second].concat());
+    let other = stream.add_surface(surface(0)).unwrap();
+    assert_eq!(stream.kitty_id(other), Ok(Some(41)));
+    next(&mut stream);
+    assert!(
+        stream
+            .pending_bytes()
+            .starts_with(b"\x1b_Ga=t,f=24,s=1,v=1,i=42,")
+    );
+    stream.write_to(&mut writer).unwrap();
+    assert_eq!(stream.statistics().transmitted, 3);
+}
+
+#[test]
 fn direct_chunks_round_trip_across_stalls_and_end_exactly_once() {
     for (format, width) in [
         (PixelFormat::Rgb888, 1024_usize),

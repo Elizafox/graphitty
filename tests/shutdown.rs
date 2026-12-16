@@ -118,6 +118,52 @@ fn every_transfer_boundary_preserves_framing_and_mode_semantics() {
 }
 
 #[test]
+fn shutdown_during_removal_finishes_only_the_transfers_required_by_each_mode() {
+    let right_update = b"\x1b[2;7H\x1b[0;40m   \x1b[0m\x1b[9G";
+    let right_clear = b"\x1b[0m\x1b[2;7H\x1b[3X";
+    for mode in [
+        ShutdownMode::Preserve,
+        ShutdownMode::Clear,
+        ShutdownMode::Detach,
+    ] {
+        for split in 1..=FIRST.len() + CLEAR.len() {
+            let mut s = stream(true);
+            let left = add(&mut s, 0);
+            let right = add(&mut s, 5);
+            queue(&mut s, right);
+            s.write_to(&mut std::io::sink()).unwrap();
+            queue(&mut s, left);
+            waiting(&mut s, right);
+
+            let mut bytes = vec![s.pending_bytes()[0]];
+            s.advance(1).unwrap();
+            s.remove_surface(left).unwrap();
+            while bytes.len() < split {
+                bytes.push(s.pending_bytes()[0]);
+                s.advance(1).unwrap();
+            }
+            let mut shutdown = s.shutdown(mode);
+            shutdown.write_to(&mut bytes).unwrap();
+            let expected = match mode {
+                ShutdownMode::Preserve => [FIRST, CLEAR, right_update].concat(),
+                ShutdownMode::Clear => [FIRST, CLEAR, right_clear].concat(),
+                ShutdownMode::Detach if split <= FIRST.len() => FIRST.to_vec(),
+                ShutdownMode::Detach => [FIRST, CLEAR].concat(),
+            };
+            assert_eq!(bytes, expected, "{mode:?} at {split}");
+            let stats = shutdown.statistics();
+            assert_eq!(
+                stats.transmitted,
+                2 + u64::from(mode == ShutdownMode::Preserve)
+            );
+            assert_eq!(stats.dropped, 3 - stats.transmitted);
+            assert_eq!(stats.queued_bytes, 0);
+            assert_eq!(shutdown.working_bytes(), 0);
+        }
+    }
+}
+
+#[test]
 fn clear_resumes_across_multiple_images_and_skips_unused_cells() {
     let mut s = stream(true);
     let a = add(&mut s, 0);

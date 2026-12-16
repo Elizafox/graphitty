@@ -1,5 +1,6 @@
 // Markdown uses the first definition of each link. Point at rustdoc pages
 // here and at sibling Markdown files when reading the guides in the repository.
+//! [compatibility]: crate::guides::compatibility
 //! [half-blocks]: crate::guides::half_blocks
 //! [quadrants]: crate::guides::quadrants
 //! [sextants]: crate::guides::sextants
@@ -20,6 +21,21 @@
 //! - [Custom preference order](crate::Capabilities::select_preferred)
 //! - [Finishing a stream](crate::SurfaceStream::shutdown)
 
+/// [kitty]: crate::guides::kitty
+/// [sixel]: crate::guides::sixel
+/// [text]: crate::guides::text
+/// [half-blocks]: crate::guides::half_blocks
+/// [coloured-spaces]: crate::guides::coloured_spaces
+/// [quadrants]: crate::guides::quadrants
+/// [sextants]: crate::guides::sextants
+/// [octants]: crate::guides::octants
+/// [braille]: crate::guides::braille
+/// [tests]: https://github.com/Elizafox/graphitty/blob/main/tests/terminal/README.md
+///
+#[doc = include_str!("../docs/compatibility.md")]
+pub mod compatibility {}
+
+/// [compatibility]: crate::guides::compatibility
 /// [half-blocks]: crate::guides::half_blocks
 /// [quadrants]: crate::guides::quadrants
 /// [sextants]: crate::guides::sextants
@@ -41,6 +57,7 @@ pub mod text {}
 // done > rustdoc.inc
 #[doc = include_str!("../docs/images/rustdoc.inc")]
 /// [text]: crate::guides::text
+/// [compatibility]: crate::guides::compatibility
 ///
 #[doc = include_str!("../docs/half-blocks.md")]
 /// - [Setting the surface background](crate::Surface::background)
@@ -49,6 +66,7 @@ pub mod half_blocks {}
 
 #[doc = include_str!("../docs/images/rustdoc.inc")]
 /// [text]: crate::guides::text
+/// [compatibility]: crate::guides::compatibility
 ///
 #[doc = include_str!("../docs/quadrants.md")]
 /// - [Quadrant capabilities](crate::Capabilities::quadrants)
@@ -56,6 +74,7 @@ pub mod quadrants {}
 
 #[doc = include_str!("../docs/images/rustdoc.inc")]
 /// [text]: crate::guides::text
+/// [compatibility]: crate::guides::compatibility
 ///
 #[doc = include_str!("../docs/sextants.md")]
 /// - [Sextant capabilities](crate::Capabilities::sextants)
@@ -64,6 +83,7 @@ pub mod sextants {}
 
 #[doc = include_str!("../docs/images/rustdoc.inc")]
 /// [text]: crate::guides::text
+/// [compatibility]: crate::guides::compatibility
 ///
 #[doc = include_str!("../docs/octants.md")]
 /// - [Octant capabilities](crate::Capabilities::octants)
@@ -72,6 +92,7 @@ pub mod octants {}
 
 #[doc = include_str!("../docs/images/rustdoc.inc")]
 /// [text]: crate::guides::text
+/// [compatibility]: crate::guides::compatibility
 ///
 #[doc = include_str!("../docs/braille.md")]
 /// - [Braille capabilities](crate::Capabilities::braille)
@@ -80,17 +101,22 @@ pub mod braille {}
 
 #[doc = include_str!("../docs/images/rustdoc.inc")]
 /// [text]: crate::guides::text
+/// [compatibility]: crate::guides::compatibility
 ///
 #[doc = include_str!("../docs/coloured-spaces.md")]
 /// - [Coloured space capabilities](crate::Capabilities::coloured_spaces)
 /// - [Choosing a fallback order](crate::Capabilities::select_preferred)
 pub mod coloured_spaces {}
 
+/// [compatibility]: crate::guides::compatibility
+///
 #[doc = include_str!("../docs/kitty.md")]
 /// - [Reserving image IDs](crate::SurfaceStream::with_kitty_ids)
 /// - [Moving a surface](crate::SurfaceStream::reconfigure_surface)
 pub mod kitty {}
 
+/// [compatibility]: crate::guides::compatibility
+///
 #[doc = include_str!("../docs/sixel.md")]
 /// - [Placing a native-size SIXEL image](crate::Surface#example)
 /// - [Restoring exposed text](crate::Presentation::vacated_cells)

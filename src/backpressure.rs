@@ -112,7 +112,7 @@ impl SurfaceStream {
         damage: Damage<'_>,
         policy: Backpressure,
     ) -> Result<SubmitOutcome, PresentError> {
-        let busy = self.output.is_some() || !self.ready.is_empty();
+        let busy = !self.pending_bytes().is_empty() || !self.ready.is_empty();
         if busy && policy == Backpressure::Reject {
             return Err(PresentError::OutputPending);
         }
@@ -166,7 +166,7 @@ impl SurfaceStream {
         // image can be encoded.
         let previous = output
             .as_ref()
-            .filter(|active| active.surface == surface)
+            .filter(|active| active.transfer.surface == surface)
             .map(|active| &active.frame)
             .or(state.committed.as_ref())
             .map(crate::Framebuffer::view)
@@ -218,7 +218,7 @@ impl SurfaceStream {
     /// # Errors
     /// Returns [`PresentError::OutputPending`] while bytes remain in flight.
     pub fn next_presentation(&mut self) -> Result<Option<Presentation<'_>>, PresentError> {
-        if self.output.is_some() {
+        if !self.pending_bytes().is_empty() {
             return Err(PresentError::OutputPending);
         }
 

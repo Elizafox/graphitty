@@ -123,7 +123,7 @@ def host_graphic(backend, w, h):
         )
     else:
         # The xterm profile has 6x13 cells, two full bands and one row.
-        send(b'\x1bP0;1;0q"1;1;6;13#0;2;100;0;100!6~-!6~-!6@\x1b\\')
+        send(b'\x1bP0;1;0q"1;1;6;13#0;2;100;0;100#0!6~-!6~-!6@\x1b\\')
 
 
 def check_kitty_storage():
@@ -186,6 +186,8 @@ def check(backend, path):
         ("move", MOVED, SECOND),
         ("external erase", MOVED, None),
         ("invalidation", MOVED, SECOND),
+        ("surface removal", MOVED, None),
+        ("surface reuse", MOVED, SECOND),
         ("clear", None, None),
     ]
     frames = (path / "frames").read_bytes().split(b"\0")

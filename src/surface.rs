@@ -1,7 +1,7 @@
 mod removal;
 
 use crate::invalidation::Invalidation;
-use crate::output::PendingOutput;
+use crate::output::{PendingOutput, Transfer};
 use crate::presentation::FrameUpdate;
 use crate::{
     FrameLayout, Framebuffer, LimitError, Limits, Requirement, SelectedBackend, Statistics,
@@ -236,7 +236,7 @@ pub enum Placement {
 }
 
 /// A handle returned by [`SurfaceStream::add_surface`], valid only on the given
-/// stream until [`SurfaceStream::remove_surface`] releases the reservation.
+/// stream until [`SurfaceStream::remove_surface`] succeeds.
 /// Registering the same cells again always produces a new handle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct SurfaceId {
@@ -272,7 +272,8 @@ pub enum SurfaceError {
     Overlap(SurfaceId),
     /// The handle does not identify a surface on this stream.
     UnknownSurface,
-    /// An image has been committed or its transfer has already started.
+    /// A visible or partially written image needs cleanup that the stream
+    /// cannot perform.
     CleanupRequired,
     /// No unique surface identifier remains on this stream.
     SurfaceIdsExhausted,
@@ -299,7 +300,7 @@ impl fmt::Display for SurfaceError {
             Self::Overflow => "destination coordinates overflow usize",
             Self::Overlap(id) => return write!(f, "reservation overlaps surface {}", id.index),
             Self::UnknownSurface => "unknown surface",
-            Self::CleanupRequired => "removing a drawn surface requires cleanup",
+            Self::CleanupRequired => "surface removal requires backend cleanup support",
             Self::SurfaceIdsExhausted => "surface identifiers exhausted",
             Self::StreamIdsExhausted => "stream identifiers exhausted",
             Self::CannotConfine => "stream cannot guarantee strict confinement",
@@ -320,6 +321,7 @@ impl std::error::Error for SurfaceError {
 #[derive(Debug)]
 pub(crate) struct SurfaceState {
     id: SurfaceId,
+    removing: bool,
     pub(crate) kitty_id: Option<u32>,
     pub(crate) surface: Surface,
     pub(crate) target: Surface,
@@ -378,6 +380,8 @@ pub struct SurfaceStream {
     pub(crate) limits: Limits,
     pub(crate) stats: Statistics,
     pub(crate) output: Option<PendingOutput>,
+    // Write these after the current frame, before encoding another one.
+    pub(crate) cleanups: VecDeque<Transfer>,
     pub(crate) ready: VecDeque<SurfaceId>,
 }
 
@@ -416,6 +420,7 @@ impl SurfaceStream {
             limits: Limits::default(),
             stats: Statistics::default(),
             output: None,
+            cleanups: VecDeque::new(),
             ready: VecDeque::new(),
         })
     }
@@ -458,7 +463,8 @@ impl SurfaceStream {
     /// Reserve a range of Kitty image and placement IDs for this stream.
     ///
     /// Each surface gets the lowest free number in the range for both IDs.
-    /// [`Self::remove_surface`] makes that number available again.
+    /// After [`Self::remove_surface`], the number becomes available when
+    /// the writer accepts any required cleanup.
     /// Keep the range separate from other streams and images, including
     /// resources left in the terminal after shutdown. Uploading to an existing
     /// image ID replaces its data and removes its placements. See the
@@ -495,8 +501,8 @@ impl SurfaceStream {
 
     /// Reserve the entire rectangle, including any unused margins.
     ///
-    /// The reservation lasts until you move the surface, call
-    /// [`Self::remove_surface`], or finish the stream.
+    /// The reservation lasts until the surface is moved; finish
+    /// [removing it](Self::remove_surface), or finish the stream.
     /// Registration checks the reservation. [`Self::placement`] checks whether
     /// a particular frame fits inside it.
     ///
@@ -535,6 +541,7 @@ impl SurfaceStream {
         self.next_generation = next_generation;
         let state = SurfaceState {
             id,
+            removing: false,
             kitty_id,
             surface,
             target: surface,
@@ -597,10 +604,9 @@ impl SurfaceStream {
             }
             if state.surface.cells.overlaps(cells)
                 || state.target.cells.overlaps(cells)
-                || self
-                    .output
-                    .as_ref()
-                    .is_some_and(|out| out.surface == id && out.destination.cells.overlaps(cells))
+                || self.output.as_ref().is_some_and(|out| {
+                    out.transfer.surface == id && out.destination.cells.overlaps(cells)
+                })
             {
                 return Err(SurfaceError::Overlap(id));
             }
@@ -622,7 +628,7 @@ impl SurfaceStream {
         self.surfaces
             .get(id.index)
             .and_then(Option::as_ref)
-            .filter(|state| state.id == id)
+            .filter(|state| state.id == id && !state.removing)
             .ok_or(SurfaceError::UnknownSurface)
     }
 
@@ -649,10 +655,25 @@ impl SurfaceStream {
             .surfaces
             .get_mut(id.index)
             .and_then(Option::as_mut)
-            .filter(|state| state.id == id)
+            .filter(|state| state.id == id && !state.removing)
             .ok_or(SurfaceError::UnknownSurface)?;
 
         Ok((state, &mut self.output, &mut self.stats))
+    }
+
+    // A transfer can outlive its public handle when removal is queued.
+    pub(crate) fn finish_frame(&mut self, done: PendingOutput) -> Result<(), SurfaceError> {
+        let id = done.transfer.surface;
+        let state = self
+            .surfaces
+            .get_mut(id.index)
+            .and_then(Option::as_mut)
+            .filter(|state| state.id == id)
+            .ok_or(SurfaceError::UnknownSurface)?;
+        self.stats.complete(done.update);
+        state.surface = done.destination;
+        state.committed = Some(done.frame);
+        Ok(())
     }
 
     /// Calculate where a frame of the given size would appear.

@@ -82,7 +82,7 @@ fn indexed_planes_put_the_top_row_in_bit_zero_and_ignore_padding_and_unused_regi
     encode(&mut stream, id, image).unwrap();
     // Masks 010101 and 101010 are 'T' and 'i'. Only bit zero is
     // painted in the seventh row, with no trailing graphics newline.
-    let expected = b"\x1b[2;3H\x1bP0;1;0q\"1;1;2;7#0;2;100;0;0Ti$#2;2;0;0;50iT-#2@@\x1b\\";
+    let expected = b"\x1b[2;3H\x1bP0;1;0q\"1;1;2;7#0;2;100;0;0#0Ti$#2;2;0;0;50#2iT-#2@@\x1b\\";
     assert_eq!(stream.pending_bytes(), expected);
     let mut writer = support::Writer::default();
     writer
@@ -111,7 +111,7 @@ fn indexed_planes_put_the_top_row_in_bit_zero_and_ignore_padding_and_unused_regi
     repaint.encode().unwrap();
     assert_eq!(
         stream.pending_bytes(),
-        b"\x1b[2;3H\x1bP0;1;0q\"1;1;2;7#0;2;100;0;0Ti$#2;2;0;50;50iT-#2@@\x1b\\"
+        b"\x1b[2;3H\x1bP0;1;0q\"1;1;2;7#0;2;100;0;0#0Ti$#2;2;0;50;50#2iT-#2@@\x1b\\"
     );
 }
 
@@ -126,7 +126,7 @@ fn stretched_runs_split_at_255_and_skip_blank_prefixes() {
     .unwrap();
     assert_eq!(
         stream.pending_bytes(),
-        b"\x1b[2;3H\x1bP0;1;0q\"1;1;520;6#0;2;0;0;100!255?!5?!255~!5~$#1;2;100;0;0!255~!5~\x1b\\"
+        b"\x1b[2;3H\x1bP0;1;0q\"1;1;520;6#0;2;0;0;100#0!255?!5?!255~!5~$#1;2;100;0;0#1!255~!5~\x1b\\"
     );
 }
 
@@ -142,7 +142,7 @@ fn direct_formats_composite_and_round_to_rgb_percentages() {
         encode(&mut stream, id, row(format, bytes)).unwrap();
         assert_eq!(
             stream.pending_bytes(),
-            format!("\x1b[2;3H\x1bP0;1;0q\"1;1;1;1#0;2;{colour}@\x1b\\").as_bytes()
+            format!("\x1b[2;3H\x1bP0;1;0q\"1;1;1;1#0;2;{colour}#0@\x1b\\").as_bytes()
         );
     }
 }
@@ -157,9 +157,9 @@ fn excess_colours_quantize_deterministically_at_both_depths() {
     for (depth, expected) in [
         (
             ColourDepth::Colours16,
-            "#0;2;0;0;0!65@$#1;2;50;0;0!65?!127@$#9;2;100;0;0!192?!64@$#15;2;100;100;100!255??@",
+            "#0;2;0;0;0#0!65@$#1;2;50;0;0#1!65?!127@$#9;2;100;0;0#9!192?!64@$#15;2;100;100;100#15!255??@",
         ),
-        (ColourDepth::Colours256, "#16;2;0;0;0"),
+        (ColourDepth::Colours256, "#16;2;0;0;0#16"),
     ] {
         let (mut stream, id) = setup(257, 1, depth);
         encode(&mut stream, id, image).unwrap();
@@ -168,12 +168,12 @@ fn excess_colours_quantize_deterministically_at_both_depths() {
         assert!(text.contains(expected), "unexpected quantization {text:?}");
         if depth == ColourDepth::Colours256 {
             assert!(
-                text.contains("#196;2;100;0;0!235?!21@"),
+                text.contains("#196;2;100;0;0#196!235?!21@"),
                 "missing red cube endpoint"
             );
             assert!(
-                text.ends_with("#231;2;100;100;100!255??@\x1b\\")
-                    || text.contains("#231;2;100;100;100!255??@$"),
+                text.ends_with("#231;2;100;100;100#231!255??@\x1b\\")
+                    || text.contains("#231;2;100;100;100#231!255??@$"),
                 "missing white cube endpoint"
             );
         }
@@ -192,7 +192,7 @@ fn excess_colours_quantize_deterministically_at_both_depths() {
 fn scratch_and_complete_transfer_must_fit_before_queueing() {
     let (mut stream, id) = setup(4, 6, ColourDepth::Colours256);
     let image = row(PixelFormat::Gray8, &[0]);
-    let size = b"\x1b[2;3H\x1bP0;1;0q\"1;1;4;6#0;2;0;0;0!4~\x1b\\".len();
+    let size = b"\x1b[2;3H\x1bP0;1;0q\"1;1;4;6#0;2;0;0;0#0!4~\x1b\\".len();
     let total = stream
         .working_bytes()
         .strict_add(1)
@@ -247,7 +247,7 @@ fn sparse_indexed_palette_is_remapped_to_fit_sixteen_registers() {
     encode(&mut stream, id, image).unwrap();
     assert_eq!(
         stream.pending_bytes(),
-        b"\x1b[2;3H\x1bP0;1;0q\"1;1;2;1#0;2;0;0;0?@$#1;2;100;50;0@\x1b\\"
+        b"\x1b[2;3H\x1bP0;1;0q\"1;1;2;1#0;2;0;0;0#0?@$#1;2;100;50;0#1@\x1b\\"
     );
 }
 

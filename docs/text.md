@@ -3,6 +3,8 @@
 Each text backend writes one character per cell. The character determines
 which parts of the cell take the foreground colour. The background colour
 fills the rest. Pick a guide to see the same image at each resolution.
+The [terminal compatibility matrix][compatibility] lists the fonts and
+cell sizes used for the screenshots.
 
 | Backend                            | Samples per cell | Samples in 80×36 cells | When to use it                                     |
 | ---------------------------------- | ---------------- | ---------------------- | -------------------------------------------------- |
@@ -13,6 +15,7 @@ fills the rest. Pick a guide to see the same image at each resolution.
 | [Octants][octants]                 | 2×4              | 160×144                | Detailed pixel art with few colours per cell       |
 | [Braille][braille]                 | 2×4              | 160×144                | Monochrome line drawings and graphs                |
 
+[compatibility]: compatibility.md
 [coloured-spaces]: coloured-spaces.md
 [half-blocks]: half-blocks.md
 [quadrants]: quadrants.md
@@ -140,11 +143,13 @@ Finish the current transfer, then encode and write the redraw from
 retained source pixels.
 
 With `cleanup` enabled, graphitty uses ECH to erase cells the image leaves
-behind. `ShutdownMode::Clear` erases the remaining image cells. Erasure uses
-the terminal's default background. To restore underlying text, save
-`Presentation::vacated_cells()` before encoding and redraw those regions
-after the transfer. With cleanup disabled, your application also has to
-erase the old cells.
+behind. Erasure uses the terminal's default background. For a move, save
+`Presentation::vacated_cells()` before encoding. For removal, save
+`stream.removal_cells(id)?` before calling `stream.remove_surface(id)?`.
+Redraw the underlying text in those cells after `write_to` finishes.
+`ShutdownMode::Clear` erases all remaining images. With cleanup disabled,
+erase vacated cells yourself after a move. Removing a visible surface
+returns `SurfaceError::CleanupRequired` in that case.
 
 ## Performance
 

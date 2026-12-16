@@ -111,10 +111,12 @@ pub struct BackendCapabilities {
     /// (`X=1`). SIXEL requires cursor-relative drawing, preservation of unset
     /// bits, and colour registers that leave earlier images unchanged.
     pub partial_updates: bool,
-    /// Whether graphitty can erase old graphics on a move, resize, or
+    /// Whether graphitty can erase visible graphics on a move, resize,
+    /// [surface removal](crate::SurfaceStream::remove_surface), or
     /// [`Clear`](crate::ShutdownMode::Clear). See
     /// [SIXEL cleanup](crate::guides::sixel#moving-and-clearing) for the
-    /// erasure and wrapping requirements on SIXEL terminals.
+    /// erasure and wrapping requirements on SIXEL terminals. A terminal
+    /// can remove a Kitty placement and still retain its image data.
     pub cleanup: bool,
     /// How reliably drawing stays inside the reserved cells. For strict
     /// SIXEL confinement, check scrolling margins and register isolation.
@@ -193,7 +195,7 @@ pub enum Requirement {
     PixelOffsets,
     /// Require subregion updates.
     PartialUpdates,
-    /// Require removal of owned output and resources.
+    /// Require removal of visible output. The terminal may retain image data.
     Cleanup,
     /// Require guaranteed isolation of owned regions.
     StrictConfinement,

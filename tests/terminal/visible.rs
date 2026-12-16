@@ -58,30 +58,50 @@ fn check(backend: Backend) {
     let mut repaired = Vec::new();
     s.write_to(&mut repaired).unwrap();
 
+    s.remove_surface(second).unwrap();
+    let mut removed = Vec::new();
+    s.write_to(&mut removed).unwrap();
+
+    let replacement = s.add_surface(area(12, 3, 4, 4)).unwrap();
+    draw(&mut s, replacement, green);
+    let mut replaced = Vec::new();
+    s.write_to(&mut replaced).unwrap();
+
     draw(&mut s, first, rgb(1, &[[0, 0, 255]]));
     let mut cleared = start(&mut s);
     s.shutdown(ShutdownMode::Clear)
         .write_to(&mut cleared)
         .unwrap();
 
+    replay(
+        "visible.py",
+        &format!("{backend:?}"),
+        &[
+            placed, pair, resized, moved, erased, repaired, removed, replaced, cleared,
+        ],
+    );
+}
+
+pub(super) fn replay(script: &str, name: &str, frames: &[Vec<u8>]) {
     // Each backend emits only text and seven-bit control sequences, so NUL
     // separates checkpoints without changing the bytes delivered to the PTY.
     let mut child = Command::new("python3")
-        .arg("tests/terminal/visible.py")
-        .arg(format!("{backend:?}"))
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .arg(format!("tests/terminal/{script}"))
+        .arg(name)
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    for frame in [placed, pair, resized, moved, erased, repaired, cleared] {
+    for frame in frames {
         assert!(!frame.contains(&0), "unexpected NUL in encoded transfer");
-        input.write_all(&frame).unwrap();
+        input.write_all(frame).unwrap();
         input.write_all(&[0]).unwrap();
     }
     drop(input);
     assert!(
         child.wait().unwrap().success(),
-        "visible {backend:?} checks failed"
+        "{script} {name} checks failed"
     );
 }
 

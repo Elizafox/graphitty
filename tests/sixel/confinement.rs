@@ -75,7 +75,7 @@ fn overlapping_move_blanks_only_the_owned_cells_then_redraws_and_commits() {
     let commands = stream.statistics().commands;
     let expected = concat!(
         "\x1b[0m\x1b[4;5H     \x1b[5;5H     \x1b[4;5H",
-        "\x1b[5;4H\x1bP0;1;0q\"1;1;24;26#0;2;100;0;0!24~-#0!24~-#0!24~-#0!24~-#0!24B\x1b\\"
+        "\x1b[5;4H\x1bP0;1;0q\"1;1;24;26#0;2;100;0;0#0!24~-#0!24~-#0!24~-#0!24~-#0!24B\x1b\\"
     )
     .as_bytes();
     stream
@@ -118,6 +118,30 @@ fn overlapping_move_blanks_only_the_owned_cells_then_redraws_and_commits() {
 }
 
 #[test]
+fn removal_blanks_only_cells_occupied_by_the_native_image() {
+    let mut stream = stream(Confinement::Strict, true);
+    let reservation = Surface {
+        scale: Scale::Native,
+        horizontal: Alignment::Start,
+        vertical: Alignment::Start,
+        ..area(4, 3, 5, 2)
+    };
+    let id = stream.add_surface(reservation).unwrap();
+    // Seven pixels cover one whole cell and the first column of the next.
+    encode(&mut stream, id, row(PixelFormat::Gray8, &[255; 7])).unwrap();
+    stream.write_to(&mut std::io::sink()).unwrap();
+    assert_eq!(stream.removal_cells(id), Ok(Some(area(4, 3, 2, 1).cells)));
+    stream.remove_surface(id).unwrap();
+    assert_eq!(stream.pending_bytes(), b"\x1b[0m\x1b[4;5H  \x1b[4;5H");
+    assert_eq!(
+        stream.add_surface(area(8, 4, 1, 1)),
+        Err(SurfaceError::Overlap(id))
+    );
+    stream.write_to(&mut std::io::sink()).unwrap();
+    assert_ne!(stream.add_surface(reservation).unwrap(), id);
+}
+
+#[test]
 fn shrink_within_one_cell_erases_stale_pixels_but_skips_unused_margins() {
     let mut stream = stream(Confinement::Strict, true);
     let id = stream
@@ -133,7 +157,7 @@ fn shrink_within_one_cell_erases_stale_pixels_but_skips_unused_margins() {
     encode(&mut stream, id, row(PixelFormat::Gray8, &[0; 2])).unwrap();
     assert_eq!(
         stream.pending_bytes(),
-        b"\x1b[0m\x1b[3;2H \x1b[3;2H\x1b[3;2H\x1bP0;1;0q\"1;1;2;1#0;2;0;0;0@@\x1b\\"
+        b"\x1b[0m\x1b[3;2H \x1b[3;2H\x1b[3;2H\x1bP0;1;0q\"1;1;2;1#0;2;0;0;0#0@@\x1b\\"
     );
     stream.advance(stream.pending_bytes().len()).unwrap();
     let mut shutdown = stream.shutdown(ShutdownMode::Clear);
@@ -187,6 +211,13 @@ fn without_cleanup_the_caller_owns_vacated_cells() {
     encode(&mut stream, id, row(PixelFormat::Gray8, &[255])).unwrap();
     stream.advance(stream.pending_bytes().len()).unwrap();
     stream.reconfigure_surface(id, area(1, 2, 1, 1)).unwrap();
+    let before = stream.statistics();
+    assert_eq!(
+        stream.remove_surface(id),
+        Err(SurfaceError::CleanupRequired)
+    );
+    assert_eq!(stream.statistics(), before);
+    assert_eq!(stream.surface(id), Ok(&old));
     let update = stream.next_presentation().unwrap().unwrap();
     assert!(
         update.vacated_cells().eq([old.cells]),
@@ -197,7 +228,15 @@ fn without_cleanup_the_caller_owns_vacated_cells() {
         stream.pending_bytes().starts_with(b"\x1b[3;2H\x1bP"),
         "no cleanup prefix"
     );
-    stream.advance(stream.pending_bytes().len()).unwrap();
+    stream.advance(1).unwrap();
+    let suffix = stream.pending_bytes().to_vec();
+    assert_eq!(
+        stream.remove_surface(id),
+        Err(SurfaceError::CleanupRequired)
+    );
+    assert_eq!(stream.pending_bytes(), suffix);
+    stream.advance(suffix.len()).unwrap();
+    assert_eq!(stream.surface(id), Ok(&area(1, 2, 1, 1)));
     let mut shutdown = stream.shutdown(ShutdownMode::Clear);
     assert!(
         matches!(

@@ -100,6 +100,10 @@ channel to a whole percentage.
 - If there are too many colours, graphitty maps them to a conventional
   16-colour ANSI palette or the 256-colour palette's RGB cube and grey ramp.
 
+graphitty explicitly selects each register after defining it. Without
+this step, WezTerm can paint the first band with the previous colour.
+The selection adds two to four bytes per colour per raster.
+
 graphitty asks the terminal to preserve unset bits in each pass (`P2=1`).
 This protects other colour planes and pixels below the final short band.
 Transparent source pixels still paint the composited colour.
@@ -133,6 +137,24 @@ cursor, preserves adjacent cells, and isolates colour registers. A shared
 register can change the appearance of a distant graphic even when every
 pixel in the new raster falls inside its reservation.
 
+### Leaving room in Konsole
+
+Konsole 23.08.5, 26.08.3, and 26.12.0 erased the text column immediately
+to the right of each raster ([KDE bug 530450]). Use
+`Confinement::BestEffort` and leave one full column empty on that side,
+including after a move or resize.
+
+- With `Scale::Stretch`, leave the column outside the surface. Stretching
+  fills the entire reservation.
+- With `Scale::Native`, you can include the spare column in the reservation.
+  For a 24×36 pixel image in 8×18 pixel cells, reserve four columns and
+  two rows. Set both alignments to `Alignment::Start` so the image occupies
+  the first three columns.
+
+If the adjacent text is a border you control, you can instead redraw it
+after each completed transfer. This restored the border on all three builds.
+The terminal can still erase the border while drawing.
+
 ## Moving and clearing
 
 Enable `cleanup` only where writing spaces removes covered graphics locally.
@@ -143,8 +165,11 @@ After `reconfigure_surface`, finish the current transfer and send the redraw
 from `next_presentation`. With cleanup enabled, moves and resizes blank the
 entire previous image area before drawing the replacement. Shrinking an
 image can expose pixels inside a cell the new image still occupies.
-`ShutdownMode::Clear` blanks committed images. This resets text attributes
-and cannot recover prior text or restore shared registers.
+For removal, save `stream.removal_cells(id)?`, call `stream.remove_surface(id)?`,
+and send the blanking commands with `write_to`. Redraw text in the saved
+rectangle, including partially covered cells. `ShutdownMode::Clear` blanks
+all remaining images. Blanking resets text attributes and cannot recover
+prior text or restore shared registers.
 
 With cleanup disabled, save the regions from `Presentation::vacated_cells`
 before encoding and erase the old graphics yourself. Those regions cover
@@ -164,16 +189,25 @@ definitions.
 
 ### Tested configurations
 
-| Configuration                             | Settings and observed behaviour                                                                                                                                                                                  |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| xterm 411, VT340, 40×14, 6×13 pixel cells | `Confinement::Strict` with the spare row, cursor-relative drawing (DEC mode 80 reset), private registers (1070 set), and 8452 reset. Tested with `ColourDepth::Colours16`, partial updates, and cleanup enabled. |
-| xterm with mode 80 set                    | Drawing started at the screen origin. Unsuitable for positioned surfaces.                                                                                                                                        |
-| xterm with mode 1070 reset                | Redefining a register recoloured an earlier image on refresh. Avoid sharing the screen and disable partial updates.                                                                                              |
-| Konsole 26.08.3, 110×28, 8×18 pixel cells | Use `Confinement::BestEffort`. Drawing erased a text cell immediately to the right. A spare column protected adjacent text in this test.                                                                         |
+See the [terminal compatibility matrix][compatibility] for the cell sizes,
+terminal modes, and results for each configuration.
 
-In both terminals, spaces preserved the adjacent graphic during relocation
-and removed both full and patched images on shutdown. Erase-character (ECH)
-also removed a neighbouring graphic in Konsole, so the SIXEL encoder avoids it.
+- **xterm 411** kept drawing inside the reservation with a spare row,
+  cursor-relative drawing (mode 80 reset), private registers (1070 set),
+  and 8452 reset. With shared registers, avoid sharing the screen and
+  disable partial updates.
+- **Konsole 26.08.3 and 26.12.0** removed full and patched images with
+  spaces. Erase character (ECH) also removed a neighbouring graphic
+  ([KDE bug 530448]).
+- **Konsole 23.08.5** left images visible after both spaces and ECH.
+  Disable `cleanup` and prefer Kitty graphics for images that move.
+- **WezTerm** passed the placement, movement, and cleanup checks with
+  mode 1070 set or reset. A one-cell draw at the bottom right of a fresh
+  80×24 grid did not scroll.
+
+[compatibility]: compatibility.md
+[KDE bug 530448]: https://bugs.kde.org/show_bug.cgi?id=530448
+[KDE bug 530450]: https://bugs.kde.org/show_bug.cgi?id=530450
 
 If cursor position matters, query it after drawing. After a two-row raster
 at row 4, column 5, xterm reported row 5, column 5 and Konsole reported
@@ -182,11 +216,11 @@ row 6, column 1. These cursor reports use one-based coordinates.
 ### Checking another terminal
 
 Microsoft [introduced SIXEL in Windows Terminal 1.22](https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-23-release/).
-The tests above cover xterm and Konsole. To check a different terminal,
-surround two adjacent surfaces with coloured text and a separate graphic.
-Reuse a register for different colours, force a refresh, patch one cell,
-move across the old image, and then clear. Check the surrounding pixels after
-each step.
+To check a terminal, surround two adjacent surfaces with coloured text
+and a separate graphic. Check the first six rows of a solid fill against
+the rest of the image. Reuse a register for different colours, force a
+refresh, patch one cell, move across the old image, and then clear.
+Check the surrounding pixels after each step.
 
 ## References
 
