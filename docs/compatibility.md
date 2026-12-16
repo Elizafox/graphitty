@@ -3,13 +3,11 @@
 These results apply to the versions, fonts, and settings below, tested on
 Linux under Xwayland. Check your configuration before filling in
 `Capabilities`. A probe cannot check glyph widths, scrolling, or whether
-drawing changes a neighbouring image. Run `cargo run --example diagnose`
-for a quick visual check or [repeat the screenshot tests][tests] in an
-isolated session.
+drawing changes a neighbouring image.
 
 ## Graphics
 
-**Pass** means all nine [screenshot checks][tests] passed, including
+*Pass* means all nine screenshot checks passed, including
 movement, resizing, recovery after erasure, surface removal, reuse, and
 cleanup. For Kitty graphics, a pass also requires the expected replies
 when placing the image IDs again. **No reply** and **No flag** describe
@@ -52,10 +50,10 @@ the edit visible in both places.
 
 ## Text
 
-**Pass** means the `text` example drew the expected rings in 32×8 cells
+*Pass* means the terminal displayed the expected rings in 32×8 cells
 at the backend's sample resolution. **Fail** means some samples were
-wrong or glyphs were missing. The example uses true colour (RGB). For
-the rows marked **16**, we used `ColourDepth::Colours16` because the RGB
+wrong or glyphs were missing. We used true colour (RGB) except in rows
+marked **16**, where we used `ColourDepth::Colours16` because the RGB
 output was incorrect.
 
 | Terminal | Colour | [Spaces][coloured-spaces] | [Half-blocks][half-blocks] | [Quadrants][quadrants] | [Sextants][sextants] | [Octants][octants] | [Braille][braille] |
@@ -120,7 +118,7 @@ used a 40×14 grid and the other checks used 40×18.
 With `xterm -u8`, the default ISO 10646 Misc Fixed font drew `▀` and `▄`
 correctly, but some sextants and octants appeared as missing-glyph boxes.
 With `xterm -u8 -fn fixed`, both half-blocks became boxes too. The
-[half-block screenshot test][tests] still passed with `fixed` because
+half-block screenshot test still passed with `fixed` because
 the solid rectangles use spaces with coloured backgrounds. Use the
 [two-cell example][half-blocks] to check both glyphs.
 
@@ -183,8 +181,8 @@ spaces worked there.
 
 These checks used clean sessions without custom configuration or
 passthrough wrappers. The outer terminal matters even if the probe
-replies are identical. The `auto` example uses text through multiplexers
-until the application has verified the entire connection.
+replies are identical. Use text until you have verified graphics support
+through both the multiplexer and the outer terminal.
 
 - **tmux** advertised SIXEL and gave no Kitty query reply in both
   terminals. In Kitty (`TERM=xterm-kitty`, 9×20 pixel cells), a 4×1-cell
@@ -205,7 +203,6 @@ until the application has verified the entire connection.
 [sextants]: sextants.md
 [octants]: octants.md
 [braille]: braille.md
-[tests]: ../tests/terminal/README.md
 [KDE bug 530447]: https://bugs.kde.org/show_bug.cgi?id=530447
 [KDE bug 530448]: https://bugs.kde.org/show_bug.cgi?id=530448
 [KDE bug 530450]: https://bugs.kde.org/show_bug.cgi?id=530450
