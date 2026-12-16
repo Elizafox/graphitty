@@ -1,3 +1,6 @@
+#[cfg(feature = "kitty-compression")]
+#[path = "compression.rs"]
+mod compression;
 #[path = "decoder.rs"]
 mod decoder;
 #[path = "../support/sequence.rs"]
@@ -11,12 +14,19 @@ use graphitty::{
 };
 
 fn setup(metrics: Option<CellMetrics>) -> (SurfaceStream, SurfaceId) {
+    setup_with(metrics, std::convert::identity)
+}
+
+fn setup_with(
+    metrics: Option<CellMetrics>,
+    configure: impl FnOnce(graphitty::SelectedBackend) -> graphitty::SelectedBackend,
+) -> (SurfaceStream, SurfaceId) {
     let mut reports = capabilities(metrics, true);
     reports.kitty.as_mut().unwrap().partial_updates = true;
     let backend = reports
         .select(Backend::Kitty, &[Requirement::PartialUpdates])
         .unwrap();
-    let mut stream = SurfaceStream::with_backend(backend).unwrap();
+    let mut stream = SurfaceStream::with_backend(configure(backend)).unwrap();
     let mut target = surface(0);
     if metrics.is_some() {
         target.scale = Scale::Fit;

@@ -155,7 +155,9 @@ terminal modes, and known rendering problems.
   covers scaling, colour fitting, confinement, and cleanup. The names
   above each screenshot link to the individual guides.
 - [Kitty graphics](docs/kitty.md) explains how to reserve image IDs, move an
-  image without uploading it again, and recover a lost placement.
+  image without uploading it again, and recover a lost placement. The
+  optional [`kitty-compression` feature](docs/kitty.md#compression) in this
+  checkout can reduce traffic over slow connections.
 - [SIXEL](docs/sixel.md) covers cell size, colour registers, and the terminal
   settings needed for partial updates and cleanup.
 

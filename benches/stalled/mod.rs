@@ -2,7 +2,7 @@
 #[path = "../../tests/support/mod.rs"]
 mod support;
 
-use super::{CELL, FRAMES, LAYOUT, Pixel, Result, Scene, generate, setup};
+use super::{CELL, FRAMES, LAYOUT, Pixel, Result, Scene, generate, select, setup};
 use graphitty::{Backend, Backpressure, Damage, FrameView};
 use std::io::{self, ErrorKind, Write};
 
@@ -13,7 +13,8 @@ fn sprite(pixels: &mut [Pixel], tick: u32) -> Result<FrameView<'_>> {
 
 // The final update is a delta from frame 1, so render both on the same stream.
 fn reference(backend: Backend) -> Result<(Vec<u8>, Vec<u8>)> {
-    let (mut stream, id, mut pixels) = setup(backend, CELL, Scene::Sprite, &mut io::sink())?;
+    let (mut stream, id, mut pixels) =
+        setup(select(backend, CELL)?, Scene::Sprite, &mut io::sink())?;
     let mut render = |tick| -> Result<Vec<u8>> {
         stream
             .present(id, sprite(&mut pixels, tick)?, Damage::Auto)?
@@ -30,7 +31,8 @@ fn reference(backend: Backend) -> Result<(Vec<u8>, Vec<u8>)> {
 }
 
 fn measure(backend: Backend, policy: Backpressure, first: &[u8], latest: &[u8]) -> Result<()> {
-    let (mut stream, id, mut pixels) = setup(backend, CELL, Scene::Sprite, &mut io::sink())?;
+    let (mut stream, id, mut pixels) =
+        setup(select(backend, CELL)?, Scene::Sprite, &mut io::sink())?;
     let before = stream.statistics();
     let mut writer = support::Writer {
         steps: [Ok(1), Err(ErrorKind::WouldBlock.into())].into(),

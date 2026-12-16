@@ -8,6 +8,9 @@ pub enum EncodeError {
     NoBackend,
     /// The destination cannot be represented by the selected protocol.
     UnsupportedPlacement,
+    /// The zlib encoder failed while compressing Kitty pixels.
+    #[cfg(feature = "kitty-compression")]
+    Compression,
     /// The encoded transfer would exceed the stream's resource budget.
     Limit(LimitError),
 }
@@ -17,6 +20,8 @@ impl fmt::Display for EncodeError {
         match self {
             Self::NoBackend => f.write_str("encoding requires a selected backend"),
             Self::UnsupportedPlacement => f.write_str("backend cannot represent this placement"),
+            #[cfg(feature = "kitty-compression")]
+            Self::Compression => f.write_str("Kitty pixel compression failed"),
             Self::Limit(error) => error.fmt(f),
         }
     }
@@ -60,7 +65,7 @@ impl Presentation<'_> {
     /// # Errors
     ///
     /// Returns [`EncodeError`] if the stream has no backend, the backend cannot
-    /// represent the placement or the transfer exceeds a [`limit`](crate::Limits).
+    /// represent the placement, compression fails, or the transfer exceeds a [`limit`](crate::Limits).
     /// The stream discards this update and queues no bytes. Present the frame
     /// again after correcting the problem.
     pub fn encode(mut self) -> Result<(), EncodeError> {
@@ -72,7 +77,7 @@ impl Presentation<'_> {
     pub(crate) fn encode_bytes(&mut self) -> Result<(Vec<u8>, u64), EncodeError> {
         let selected = self.backend.ok_or(EncodeError::NoBackend)?;
         match selected.backend() {
-            Backend::Kitty => kitty::encode(self),
+            Backend::Kitty => kitty::encode(self, selected),
             Backend::Sixel => sixel::encode(self, selected),
             _ => text::encode(self, selected),
         }

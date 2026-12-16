@@ -146,6 +146,8 @@ impl SurfaceStream {
             EncodeError::Limit(limit) => SurfaceError::Limit(limit),
             EncodeError::UnsupportedPlacement => SurfaceError::UnsupportedPlacement,
             EncodeError::NoBackend => SurfaceError::CleanupRequired,
+            #[cfg(feature = "kitty-compression")]
+            EncodeError::Compression => SurfaceError::CleanupRequired,
         })
     }
 

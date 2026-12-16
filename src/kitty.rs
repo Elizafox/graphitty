@@ -1,17 +1,21 @@
 mod transfer;
 
+#[cfg(feature = "kitty-compression")]
+pub use transfer::Compression;
+
 use crate::{
-    CellMetrics, EncodeError, FrameLayout, LimitError, Placement, Presentation, Requirement,
+    CellMetrics, EncodeError, FrameLayout, LimitError, Placement, Presentation, SelectedBackend,
 };
 use std::io::{Cursor, Write};
 
 const END: &str = "\x1b\\";
 
-pub(crate) fn encode(update: &mut Presentation<'_>) -> Result<(Vec<u8>, u64), EncodeError> {
+pub(crate) fn encode(
+    update: &mut Presentation<'_>,
+    backend: SelectedBackend,
+) -> Result<(Vec<u8>, u64), EncodeError> {
     let id = update.state.kitty_id.ok_or(EncodeError::NoBackend)?;
-    let metrics = update
-        .backend
-        .and_then(crate::SelectedBackend::cell_metrics);
+    let metrics = backend.cell_metrics();
     let frame = update.frame();
     let layout = frame.layout();
     let target = Target::new(update.placement(), layout, metrics)?;
@@ -70,10 +74,14 @@ pub(crate) fn encode(update: &mut Presentation<'_>) -> Result<(Vec<u8>, u64), En
             0,
         )
     } else {
-        let raster = transfer::Raster::new(update.prepared.frame.view(), target.upload, id);
-        if update
-            .backend
-            .is_some_and(|backend| backend.supports(Requirement::PartialUpdates))
+        let raster = transfer::Raster::new(
+            update.prepared.frame.view(),
+            target.upload,
+            id,
+            #[cfg(feature = "kitty-compression")]
+            backend.compression,
+        );
+        if backend.features().partial_updates
             && let Some(regions) = &mut update.prepared.rectangles
             && let Some(edits) = raster.edits(regions, len, update.max_output, update.available)?
         {

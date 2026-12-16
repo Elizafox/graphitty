@@ -111,6 +111,46 @@ For example, a half-transparent red pixel is `[255, 0, 0, 128]` in RGBA.
 The terminal composites it over the content beneath the image.
 `Surface::background` has no effect on Kitty uploads.
 
+## Compression
+
+Enable the `kitty-compression` Cargo feature to send lossless zlib data
+(`o=z`). Leave compression disabled unless the terminal accepts compressed
+uploads and, if you use partial updates, compressed frame edits. A successful
+`Probe` reply only confirms a plain RGB upload.
+
+Choose a policy after selecting the backend and before creating the stream.
+This works with `select_auto` too. Other backends ignore the setting.
+
+```rust
+# #[cfg(feature = "kitty-compression")]
+# fn compressed(terminal: &graphitty::Capabilities) -> Result<(), Box<dyn std::error::Error>> {
+use graphitty::{Backend, Compression, SurfaceStream};
+
+let backend = terminal.select(Backend::Kitty, &[])?
+    .with_kitty_compression(Compression::Auto);
+let stream = SurfaceStream::with_backend(backend)?;
+# Ok(())
+# }
+```
+
+- `Disabled` sends raw pixels. This remains the default with the feature enabled.
+- `Auto` tries fast compression on uploads and edits of at least 256 bytes
+  each, measured in RGB or RGBA bytes before Base64 encoding.
+- `Fast` also tries small updates. This can help with sprites on a slow link.
+- `Best` uses the highest zlib compression level. It can take considerably
+  more CPU time on noisy images.
+
+graphitty first compares edits with a full upload using uncompressed sizes.
+It compresses each chosen block independently and keeps it only if the
+complete command sequence shrinks, including Base64 and chunk headers.
+If the edits exceed the output limit, graphitty can retry with a single
+compressed upload.
+
+The encoder budgets 512 KiB of working memory for the compressor, plus
+temporary storage for one compressed block. It uses raw pixels if there
+is too little room for compression. The output limit applies to the bytes
+actually queued, including any placement commands.
+
 ## Partial updates
 
 Enable `partial_updates` only if the terminal can edit the root frame
@@ -167,7 +207,7 @@ example, references in scrollback may keep the data alive.
 
 ## Performance
 
-Direct uploads carry three bytes per RGB pixel or four per RGBA pixel
+Uncompressed uploads carry three bytes per RGB pixel or four per RGBA pixel
 before Base64 encoding. graphitty sends up to 4,096 Base64 characters per
 chunk. A 160×144 RGB frame takes 92,160 Base64 characters plus the protocol
 commands. For a moving image with fixed content, changing the placement

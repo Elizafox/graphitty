@@ -4,8 +4,8 @@ mod stalled;
 use cpu_time::ProcessTime;
 use graphitty::{
     Alignment, Backend, BackendCapabilities, Capabilities, CellMetrics, CellRect, ColourDepth,
-    Confinement, Damage, FrameLayout, FrameView, PixelFormat, PlacementSupport, Scale, Surface,
-    SurfaceId, SurfaceStream,
+    Confinement, Damage, FrameLayout, FrameView, PixelFormat, PlacementSupport, Scale,
+    SelectedBackend, Surface, SurfaceId, SurfaceStream,
 };
 use std::error::Error;
 use std::io::{self, Read, Write};
@@ -93,12 +93,7 @@ fn generate(scene: Scene, tick: u32, pixels: &mut [Pixel]) {
     }
 }
 
-fn setup(
-    backend: Backend,
-    cell: CellMetrics,
-    scene: Scene,
-    output: &mut impl Write,
-) -> Result<(SurfaceStream, SurfaceId, Vec<Pixel>)> {
+fn select(backend: Backend, cell: CellMetrics) -> Result<SelectedBackend> {
     let text = backend.samples_per_cell().is_some();
     let features = BackendCapabilities {
         colour_depth: if backend == Backend::Sixel {
@@ -122,15 +117,23 @@ fn setup(
         kitty: Some(features),
         sixel: Some(features),
     };
-    let mut stream = SurfaceStream::with_backend(caps.select(backend, &[])?)?;
-    let (columns, rows, scale) = if text {
-        (80, 36, Scale::Stretch)
-    } else {
+    Ok(caps.select(backend, &[])?)
+}
+
+fn setup(
+    selected: SelectedBackend,
+    scene: Scene,
+    output: &mut impl Write,
+) -> Result<(SurfaceStream, SurfaceId, Vec<Pixel>)> {
+    let mut stream = SurfaceStream::with_backend(selected)?;
+    let (columns, rows, scale) = if let Some(cell) = selected.cell_metrics() {
         (
             WIDTH.div_ceil(cell.width),
             HEIGHT.div_ceil(cell.height),
             Scale::Native,
         )
+    } else {
+        (80, 36, Scale::Stretch)
     };
     let mut surface = Surface::new(
         CellRect {
@@ -158,13 +161,13 @@ fn setup(
 }
 
 fn measure(
-    backend: Backend,
-    cell: CellMetrics,
+    selected: SelectedBackend,
     scene: Scene,
     paced: bool,
     output: &mut impl Write,
-) -> Result<()> {
-    let (mut stream, id, mut pixels) = setup(backend, cell, scene, output)?;
+) -> Result<(u32, String)> {
+    let backend = selected.backend();
+    let (mut stream, id, mut pixels) = setup(selected, scene, output)?;
     if paced {
         // The observer starts the clock only once it sees the baseline.
         io::stdin().read_exact(&mut [0])?;
@@ -204,19 +207,45 @@ fn measure(
     let cpu = cpu_start.try_elapsed()?;
     let stats = stream.statistics();
     let transmitted = u32::try_from(stats.transmitted.strict_sub(before.transmitted))?;
-    let bytes = stats.bytes_written.strict_sub(before.bytes_written);
+    let bytes = u32::try_from(stats.bytes_written.strict_sub(before.bytes_written))?;
     let commands = stats.commands.strict_sub(before.commands);
     let dropped = stats.dropped.strict_sub(before.dropped);
     let submissions = f64::from(FRAMES);
     let encode_us = encoding.as_secs_f64() * 1e6 / submissions;
     let producer_cpu_us = cpu.as_secs_f64() * 1e6 / submissions;
-    let bytes_per_frame = f64::from(u32::try_from(bytes)?) / submissions;
+    let bytes_per_frame = f64::from(bytes) / submissions;
     let fps = f64::from(transmitted) / elapsed;
-    writeln!(
-        io::stderr(),
+    let row = format!(
         "{backend:?},{scene:?},{FRAMES},{encode_us:.2},{bytes},{commands},{peak},{dropped},\
          {transmitted},{elapsed:.6},{fps:.2},{bytes_per_frame:.2},{producer_cpu_us:.2}"
-    )?;
+    );
+    Ok((bytes, row))
+}
+
+#[cfg(feature = "kitty-compression")]
+fn compression() -> Result<()> {
+    use graphitty::Compression::{Auto, Best, Disabled, Fast};
+    writeln!(io::stderr(), "compression,wire_ratio,{HEADER}")?;
+    let kitty = select(Backend::Kitty, CELL)?;
+    for scene in SCENES {
+        let mut baseline = 0;
+        for policy in [Disabled, Auto, Fast, Best] {
+            let selected = kitty.with_kitty_compression(policy);
+            let (bytes, row) = measure(selected, scene, false, &mut io::sink())?;
+            if policy == Disabled {
+                baseline = bytes;
+            }
+            if bytes > baseline {
+                return Err("compression increased the transfer size".into());
+            }
+            let ratio = if baseline == 0 {
+                String::new()
+            } else {
+                format!("{:.4}", f64::from(bytes) / f64::from(baseline))
+            };
+            writeln!(io::stderr(), "{policy:?},{ratio},{row}")?;
+        }
+    }
     Ok(())
 }
 
@@ -248,7 +277,20 @@ fn main() -> Result<()> {
             width: width.parse()?,
             height: height.parse()?,
         };
-        return measure(backend, cell, scene, true, &mut io::stdout().lock());
+        let (_, row) = measure(
+            select(backend, cell)?,
+            scene,
+            true,
+            &mut io::stdout().lock(),
+        )?;
+        writeln!(io::stderr(), "{row}")?;
+        return Ok(());
+    }
+    if args == ["--compression"] || args == ["--compression", "--bench"] {
+        #[cfg(feature = "kitty-compression")]
+        return compression();
+        #[cfg(not(feature = "kitty-compression"))]
+        return Err("enable --features kitty-compression".into());
     }
     if args == ["--header"] {
         writeln!(io::stdout(), "{HEADER}")?;
@@ -258,7 +300,8 @@ fn main() -> Result<()> {
         writeln!(io::stderr(), "{HEADER}")?;
         for backend in backends {
             for scene in SCENES {
-                measure(backend, CELL, scene, false, &mut io::sink())?;
+                let (_, row) = measure(select(backend, CELL)?, scene, false, &mut io::sink())?;
+                writeln!(io::stderr(), "{row}")?;
             }
         }
     }

@@ -14,6 +14,7 @@ use std::io::{self, Write};
 const USAGE: &str = "cargo run --example gameboy -- <backend>
 Use an empty terminal of at least 82×40 cells. Kitty uses image ID 42.
 Choose spaces, half-blocks, quadrants, sextants, octants, braille, kitty, or sixel.
+For Kitty with the kitty-compression feature, append auto, fast, or best.
 For SIXEL, add the cell size in pixels, e.g. sixel 6x13.";
 
 const WIDTH: usize = 160;
@@ -65,6 +66,20 @@ fn backend(args: &[String]) -> Result<SelectedBackend, Box<dyn Error>> {
         [name] if name == "kitty" => {
             terminal.kitty = Some(graphics);
             Ok(terminal.select(Backend::Kitty, &[])?)
+        }
+        #[cfg(feature = "kitty-compression")]
+        [name, mode] if name == "kitty" => {
+            use graphitty::Compression;
+            let compression = match mode.as_str() {
+                "auto" => Compression::Auto,
+                "fast" => Compression::Fast,
+                "best" => Compression::Best,
+                _ => return Err(USAGE.into()),
+            };
+            terminal.kitty = Some(graphics);
+            Ok(terminal
+                .select(Backend::Kitty, &[])?
+                .with_kitty_compression(compression))
         }
         [name, size] if name == "sixel" => {
             let (width, height) = size.split_once('x').ok_or(USAGE)?;

@@ -36,6 +36,23 @@ Text backends need an 80×36 grid. For Braille, the observer reads the
 upper left dot in each cell of the frame number. A font that places
 the dot elsewhere may prevent it from reading the number.
 
+## Kitty compression
+
+Compare all four [compression policies](../docs/kitty.md#compression) on
+the same unpaced workloads. The test checks that each policy sends at most
+as many bytes as the uncompressed run.
+
+```sh
+cargo bench --locked --quiet --features kitty-compression --bench frames -- --compression
+```
+
+`wire_ratio` divides the total bytes written by the total with compression
+disabled, including Base64, headers, and placement commands. A value of
+0.25 means the stream used a quarter as many bytes. Unchanged frames
+produce no output, so their ratio is blank. Compare `encode_us` and
+`producer_cpu_us` to see the CPU cost of saving those bytes. The benchmark
+excludes terminal decompression and the initial draw.
+
 ## Throughput and paced runs
 
 The [producer](frames.rs) draws a complete 160×144 RGB888 frame before

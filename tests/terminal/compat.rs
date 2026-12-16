@@ -36,13 +36,23 @@ fn take(stream: &mut SurfaceStream) -> Vec<u8> {
     bytes
 }
 
-fn graphics(backend: Backend, cell: CellMetrics) -> Vec<Vec<u8>> {
+fn graphics(backend: Backend, cell: CellMetrics, compressed: bool) -> Vec<Vec<u8>> {
     let placement = if backend == Backend::Kitty {
         PlacementSupport::PixelOffsets
     } else {
         PlacementSupport::Cells
     };
     let mut s = configured(backend, Some(cell), placement);
+    if compressed {
+        #[cfg(feature = "kitty-compression")]
+        {
+            let selected = s
+                .backend()
+                .unwrap()
+                .with_kitty_compression(graphitty::Compression::Fast);
+            s = SurfaceStream::with_backend(selected).unwrap();
+        }
+    }
     let first = s.add_surface(area(2, 3, 8, 4)).unwrap();
     let second = s.add_surface(area(12, 3, 3, 2)).unwrap();
     let (w, h) = (cell.width, cell.height);
@@ -77,6 +87,11 @@ fn graphics(backend: Backend, cell: CellMetrics) -> Vec<Vec<u8>> {
         .unwrap();
     let edit = take(&mut s);
     assert_eq!(s.statistics().partial_updates, 1);
+    if compressed {
+        for packet in [&red, &blue, &edit] {
+            assert!(packet.windows(5).any(|part| part == b",o=z,"));
+        }
+    }
     s.remove_surface(first).unwrap();
     let mut packets = vec![red, blue, edit, take(&mut s)];
     if backend == Backend::Kitty {
@@ -102,18 +117,18 @@ fn graphics(backend: Backend, cell: CellMetrics) -> Vec<Vec<u8>> {
     packets
 }
 
-fn fixtures(cell: CellMetrics) -> Vec<Vec<u8>> {
+fn fixtures(cell: CellMetrics, compressed: bool) -> Vec<Vec<u8>> {
     let mut frames = vec![format!("{}x{}", cell.width, cell.height).into_bytes()];
     frames.extend(glyphs());
-    frames.extend(graphics(Backend::Kitty, cell));
-    frames.extend(graphics(Backend::Sixel, cell));
+    frames.extend(graphics(Backend::Kitty, cell, compressed));
+    frames.extend(graphics(Backend::Sixel, cell, false));
     frames
 }
 
 #[test]
 fn checkpoint_packets() {
     for (width, height) in [(6, 13), (8, 18), (9, 20), (10, 22)] {
-        let packets = fixtures(CellMetrics { width, height });
+        let packets = fixtures(CellMetrics { width, height }, false);
         assert_eq!(packets.len(), 16);
         assert!(packets.iter().all(|p| !p.is_empty() && !p.contains(&0)));
     }
@@ -139,5 +154,16 @@ fn matrix() {
 
     assert!((4..=128).contains(&cell.width) && (8..=256).contains(&cell.height));
 
-    visible::replay("compat.py", &profile, &fixtures(cell));
+    visible::replay("compat.py", &profile, &fixtures(cell, false));
+}
+
+#[cfg(feature = "kitty-compression")]
+#[test]
+#[ignore = "requires X11, Kitty, ImageMagick and Pillow"]
+fn compressed_kitty() {
+    let cell = CellMetrics {
+        width: 9,
+        height: 20,
+    };
+    visible::replay("compat.py", "kitty", &fixtures(cell, true));
 }

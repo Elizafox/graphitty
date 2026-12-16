@@ -24,6 +24,13 @@ cargo run --example gameboy -- sixel 6x13
   `6x13` with your cell width and height in pixels. On Unix, try
   `cargo run --example diagnose` to check the cell size.
 
+For Kitty terminals that support [zlib uploads](../../docs/kitty.md#compression),
+try the same frame with `auto`, `fast`, or `best`.
+
+```sh
+cargo run --features kitty-compression --example gameboy -- kitty auto
+```
+
 Each backend receives the same 160×144 indexed frame. The example maps
 the PNG colours to four shade indices in light-to-dark order, then uses
 `Scale::Stretch` to fill 80×36 cells. Cells twice as tall as they are wide

@@ -113,7 +113,9 @@
 //!   monochrome line art. [Coloured spaces](guides::coloured_spaces) use
 //!   only ASCII and ANSI control sequences.
 //! * [Kitty graphics](guides::kitty) preserves alpha and can move an uploaded
-//!   image without sending the pixels again.
+//!   image without sending the pixels again. The optional `kitty-compression`
+//!   feature adds [lossless compression](guides::kitty#compression) for
+//!   uploads and edits.
 //! * [SIXEL](guides::sixel) needs the current cell size in pixels. Check the
 //!   [terminal settings](guides::sixel#confinement) before enabling partial
 //!   updates or cleanup.
@@ -149,6 +151,8 @@ pub use capabilities::{
 };
 pub use encode::EncodeError;
 pub use frame::{FrameError, FrameLayout, FrameView, Framebuffer, PixelFormat};
+#[cfg(feature = "kitty-compression")]
+pub use kitty::Compression;
 pub use limits::{LimitError, Limits};
 pub use presentation::{Damage, PixelRect, PresentError, Presentation};
 pub use probe::{Probe, ProbeReport, Support};

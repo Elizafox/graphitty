@@ -21,6 +21,13 @@ Use `cargo test --test terminal visible::sixel -- --ignored` to run just the
 SIXEL test. The other filters are `visible::half_blocks` and `visible::kitty`.
 Keep the test windows unobscured and avoid typing into them.
 
+To verify zlib uploads and a compressed one-cell edit in Kitty with 9×20
+pixel cells, run the compatibility checks with compression enabled.
+
+```sh
+cargo test --features kitty-compression --test terminal compat::compressed_kitty -- --ignored
+```
+
 The [Rust test](visible.rs) queues a second image, resizes and moves the
 first, and requests `ShutdownMode::Clear`. It triggers each of these
 operations after accepting just one byte of the preceding transfer.

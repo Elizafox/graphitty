@@ -275,6 +275,8 @@ pub struct SelectedBackend {
     backend: Backend,
     features: BackendCapabilities,
     cell_metrics: Option<CellMetrics>,
+    #[cfg(feature = "kitty-compression")]
+    pub(crate) compression: crate::Compression,
 }
 
 impl Capabilities {
@@ -315,6 +317,8 @@ impl Capabilities {
             backend,
             features,
             cell_metrics: self.cell_metrics,
+            #[cfg(feature = "kitty-compression")]
+            compression: crate::Compression::Disabled,
         })
     }
 
@@ -451,7 +455,24 @@ impl SelectedBackend {
             confinement: Confinement::Strict,
         },
         cell_metrics: None,
+        #[cfg(feature = "kitty-compression")]
+        compression: crate::Compression::Disabled,
     };
+
+    /// Allow lossless compression of Kitty uploads and root frame edits.
+    ///
+    /// Requires the `kitty-compression` Cargo feature. Enable this only if
+    /// the terminal accepts `o=z`. The [probe](crate::Probe) checks a plain
+    /// RGB upload. Other backends ignore this setting, so you can use it
+    /// after [automatic selection](Capabilities::select_auto).
+    #[cfg(feature = "kitty-compression")]
+    #[must_use]
+    pub const fn with_kitty_compression(mut self, compression: crate::Compression) -> Self {
+        if matches!(self.backend, Backend::Kitty) {
+            self.compression = compression;
+        }
+        self
+    }
 
     fn require(self, requirements: &[Requirement]) -> Result<Self, CapabilityError> {
         for &requirement in requirements {

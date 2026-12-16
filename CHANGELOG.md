@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The optional `kitty-compression` feature adds lossless zlib compression
+  for Kitty uploads and edits. Enable it with
+  `SelectedBackend::with_kitty_compression`. The default remains uncompressed.
+  With the feature enabled, exhaustive matches on `EncodeError` must handle
+  `EncodeError::Compression`.
+
 ## 0.2.0
 
 - `SurfaceStream::half_blocks()` creates a true-colour stream without a

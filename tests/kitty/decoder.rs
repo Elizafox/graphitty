@@ -43,15 +43,28 @@ fn paint(bytes: &[u8], image: &mut Image) {
             (number("x"), number("y"))
         };
         let (width, height) = (number("s"), number("v"));
+        assert!(payload.len() <= 4096);
         let mut raw = STANDARD.decode(payload).unwrap();
         let mut more = number("m");
         while more == 1 {
             let (next, part) = chunk(chunks.next().unwrap());
             assert_eq!(next.get("a").copied(), upload.is_none().then_some("f"));
+            assert!(!next.contains_key("o"));
+            assert!(part.len() <= 4096);
             raw.extend(STANDARD.decode(part).unwrap());
             more = next.get("m").unwrap().parse().unwrap();
         }
         assert_eq!(more, 0);
+        #[cfg(feature = "kitty-compression")]
+        if let Some(compression) = fields.get("o") {
+            use std::io::Read;
+            assert_eq!(*compression, "z");
+            let mut pixels = Vec::new();
+            let mut decoder = flate2::read::ZlibDecoder::new(raw.as_slice());
+            decoder.read_to_end(&mut pixels).unwrap();
+            assert_eq!(decoder.total_in(), raw.len() as u64);
+            raw = pixels;
+        }
         assert_eq!(raw.len(), width.strict_mul(height).strict_mul(4));
         for (dy, row) in raw.chunks_exact(width.strict_mul(4)).enumerate() {
             for (dx, &pixel) in row.as_chunks::<4>().0.iter().enumerate() {
@@ -74,4 +87,16 @@ fn partial_redraws_match_full_rgba_uploads() {
 #[test]
 fn replacement_at_every_byte_boundary() {
     super::sequence::replacement(|| super::setup(None), paint, 85);
+}
+
+#[cfg(feature = "kitty-compression")]
+#[test]
+fn compressed_edits_match_fresh_redraws() {
+    for mode in [
+        graphitty::Compression::Auto,
+        graphitty::Compression::Fast,
+        graphitty::Compression::Best,
+    ] {
+        super::sequence::check(|| super::compression::setup(mode), paint);
+    }
 }
