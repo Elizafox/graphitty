@@ -67,9 +67,6 @@
 //! is six bytes. To enlarge the checkerboard, change `columns` to 12 and
 //! `rows` to 3. [`Scale::Stretch`] fits the same pixels to the larger surface.
 //!
-//! Run `cargo run --example blocking` to see a gradient in an empty terminal
-//! at least 36 columns wide and 12 rows high.
-//!
 //! # Updating the display
 //!
 //! Register each surface with [`SurfaceStream::add_surface`]. Cell coordinates
@@ -82,9 +79,9 @@
 //! If something else overwrites the display, call
 //! [`SurfaceStream::invalidate_surface`] to force a repaint.
 //!
-//! If the writer stalls, [`SurfaceStream::submit`] lets you replace waiting
-//! frames while the current transfer finishes. Run
-//! `cargo run --example nonblocking` to see two surfaces share a bounded channel.
+//! If the writer stalls, use [`SurfaceStream::submit`] with
+//! [`Backpressure::KeepLatest`] to replace a waiting frame. Finish writing
+//! the current transfer before calling [`SurfaceStream::next_presentation`].
 //!
 //! To remove one image, call [`SurfaceStream::remove_surface`] and send the
 //! cleanup commands with [`SurfaceStream::write_to`]. Save the

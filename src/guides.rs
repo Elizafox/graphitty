@@ -30,7 +30,6 @@
 /// [sextants]: crate::guides::sextants
 /// [octants]: crate::guides::octants
 /// [braille]: crate::guides::braille
-/// [tests]: https://github.com/Elizafox/graphitty/blob/main/tests/terminal/README.md
 ///
 #[doc = include_str!("../docs/compatibility.md")]
 pub mod compatibility {}

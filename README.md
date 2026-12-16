@@ -55,8 +55,9 @@ and layout stay the same.
 
 ## Try it
 
-Run these examples from the repository in an empty terminal at least
-36 columns wide and 12 rows high. They draw at absolute screen positions.
+Run the examples below from the root of the graphitty repository.
+The three demos in the table draw at absolute screen positions. Use an
+empty terminal at least 36 columns wide and 12 rows high.
 
 | Command                                                      | What it draws                                                         | Terminal requirements                                |
 | ------------------------------------------------------------ | --------------------------------------------------------------------- | ---------------------------------------------------- |
@@ -66,15 +67,31 @@ Run these examples from the repository in an empty terminal at least
 
 [`cargo run --example auto`](examples/auto.rs) replays sample probe replies
 and compares the default order with a policy that requires strict
-confinement and cleanup. It includes tmux, Screen, and a font without
-half-blocks.
+confinement and cleanup. It uses text through tmux and Screen, limits
+Screen to 16 colours, and falls back to coloured spaces when the font
+lacks half-blocks.
 
-Run [`cargo run --example diagnose`](examples/diagnose.rs) to see colour
-and glyph samples. On Unix it also queries the terminal for graphics
-support, cell size, and background colour. Use `-- --samples` to skip
-queries. See the [compatibility matrix](docs/compatibility.md) for
-tested configurations and the [backend guide](docs/README.md#running-the-examples)
-for optional graphics checks.
+### Check your terminal
+
+Run [`cargo run --example diagnose`](examples/diagnose.rs) in a fresh
+terminal at least 48×18 cells. Look for a greyscale ramp, a blue-to-red
+gradient, and vertical bars aligned on both sides of each glyph sample.
+Missing glyphs can still occupy one column.
+
+On Unix, the example uses `stty` to read replies about graphics support,
+cell size, and background colour. Leave image ID 31 free for the Kitty
+query. Avoid typing while the probe reads replies for about a third of a
+second. Other platforms show the samples only.
+
+- `cargo run --example diagnose -- --samples` skips all queries.
+- `cargo run --example diagnose -- --kitty` needs image ID 42 free.
+- `cargo run --example diagnose -- --sixel` needs a reported cell size.
+
+The two graphics checks require a positive probe reply. Look for a solid
+red rectangle near the top left, with no colour change in the first few
+rows and no gaps in the right border. For scrolling, palette isolation,
+and cleanup, see the [compatibility matrix](docs/compatibility.md) or
+[run the screenshot tests](tests/terminal/README.md) in an isolated session.
 
 ## One Game Boy frame, four backends
 
@@ -96,14 +113,16 @@ shows a 640×576 image at 4× the original size.
 Run `cargo run --example gameboy -- half-blocks` in an empty terminal at
 least 82 columns wide and 40 rows high. Replace `half-blocks` with
 `octants`, `kitty`, or `sixel 8x16`. For SIXEL, use your terminal's actual
-cell width and height in pixels. You can also
-[edit the artwork](examples/gameboy/README.md#edit-the-artwork).
+cell width and height in pixels. The
+[Harbour Light guide](examples/gameboy/README.md) also covers compressed
+Kitty uploads.
 
 ## Drawing with text
 
-Run [`cargo run --example text -- braille`](examples/text.rs) in a truecolour
-terminal. Replace `braille` with any of the names below to compare the same
-64×32 monochrome image in 32×8 cells. These screenshots are from Kitty.
+Run [`cargo run --example text -- braille`](examples/text.rs) in an empty
+truecolour terminal at least 36×12 cells. Replace `braille` with any of
+the names below to compare the same 64×32 monochrome image in 32×8 cells.
+These screenshots are from Kitty.
 
 | [`spaces`](docs/coloured-spaces.md)                         | [`half-blocks`](docs/half-blocks.md)                         | [`quadrants`](docs/quadrants.md)                          |
 | ----------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------- |

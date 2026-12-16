@@ -7,8 +7,6 @@ protocol.
 
 ![Concentric rings drawn with half-blocks in Kitty][half-blocks-image]
 
-Run `cargo run --example text -- half-blocks` to draw these rings.
-
 ## Requirements
 
 - UTF-8 and single-column glyphs for `▀`, `▄`, and `█`
@@ -57,10 +55,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
-
-Run `cargo run --example blocking` in an empty true-colour terminal of at
-least 36×12 cells to see a gradient. The `nonblocking` example draws the
-same heart on two different backgrounds.
 
 ## Colour and detail
 

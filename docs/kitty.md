@@ -79,9 +79,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Run `cargo run --example kitty` in an empty Kitty window of at least
-36×12 cells with ID 42 free to watch a checkerboard move across the screen.
-
 ## Placement and scaling
 
 graphitty moves the cursor to the first cell of the placement. The `C=1`

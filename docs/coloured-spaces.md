@@ -6,7 +6,6 @@ terminal or its font cannot display Unicode block characters reliably.
 
 ![Concentric rings drawn with coloured spaces in Kitty][spaces-image]
 
-Run `cargo run --example text -- spaces` to draw these rings.
 See the [terminal compatibility matrix][compatibility] for the font
 and cell size used here.
 

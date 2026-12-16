@@ -69,10 +69,7 @@ octants first.
 
 Both automatic selectors skip SIXEL if the cell size is unknown. If none
 of the candidates qualify, `SelectionError::NoMatch` gives the first reason
-each failed. Run `cargo run --example auto` to see how the choice changes
-with the terminal replies and the application's requirements. The example
-uses text through multiplexers, falls back to coloured spaces when the
-font lacks half-blocks, and shows how to limit text to 16 colours.
+each failed.
 
 Include `Requirement::Cleanup` to remove individual images or clear them
 on exit. Cleanup concerns visible output. A terminal can still retain
@@ -94,37 +91,14 @@ requires `Confinement::Strict`. If the terminal only offers `BestEffort`,
 accept `BestEffort` on the surface. Use that setting only where drawing
 outside the reservation is acceptable.
 
-## Running the examples
+## Writing to the terminal
 
-Run `cargo run --example diagnose` in a fresh terminal at least 48×18
-cells. Look for a greyscale ramp, a blue-to-red gradient, and vertical
-bars aligned on both sides of each glyph sample. Missing glyphs can
-still occupy one column.
-
-On Unix the example uses `stty` and reads terminal replies for about
-a third of a second. Avoid typing during the probe. It uses Kitty ID 31
-for the query. Other platforms show the samples only.
-
-- `cargo run --example diagnose -- --samples` skips all queries.
-- `cargo run --example diagnose -- --kitty` uses image ID 42.
-- `cargo run --example diagnose -- --sixel` needs a reported cell size.
-
-The two graphics checks require a positive probe reply. They leave a
-red rectangle near the top left. Check the first few rows for a colour
-change and the right border for gaps. A clean border says nothing about
-scrolling, palette isolation, or cleanup. See the [compatibility
-matrix][compatibility] for those checks.
-
-Each backend guide includes a complete program that collects terminal
-commands in a `Vec<u8>`. To display a frame, use a locked `std::io::stdout()`
-as the writer in an empty terminal with the stated settings. Import
-`std::io::Write` and call `flush()` after `write_to`. Some examples also
-move or clear the image, so pause between those steps if you want to
-inspect them.
-
-To reproduce a screenshot, run the `text` example from the repository
-in a truecolour terminal at least 36 columns wide and 12 rows high.
-Each screenshot shows the same 64×32 image in 32×8 cells in Kitty.
+The backend examples collect terminal commands in a `Vec<u8>` so you
+can inspect the bytes. To display a frame in an empty terminal, import
+`std::io::Write`, lock standard output with `let mut out = std::io::stdout().lock();`,
+and call `out.write_all(&output)?;` followed by `out.flush()?;`.
+For a sequence of frames, pass `&mut out` directly to `stream.write_to`
+and flush after each update you want to see.
 
 Keep other output off the connection until a transfer finishes. On
 `WouldBlock`, wait for the writer to become writable and call `write_to`

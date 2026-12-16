@@ -22,7 +22,8 @@ impl SurfaceStream {
     /// Changing [`Surface::background`] repaints the whole image on text
     /// and SIXEL surfaces, even when the source pixels are unchanged.
     /// Kitty can reuse the uploaded pixels when only the placement changes.
-    /// Run `cargo run --example kitty` in an empty Kitty window to see this.
+    /// The [Kitty example](crate::guides::kitty#getting-started) shows how
+    /// to move an image and send the queued redraw.
     /// See [`Presentation::vacated_cells`] for restoring exposed text.
     ///
     /// # Errors
